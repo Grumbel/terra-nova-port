@@ -57,5 +57,6 @@ options.
 - Only the first two axes of the joystick exist for the game. The gamepad
   uses keys for the rest.
 
-`docs/emulation.md` tells how the port works. `tests/play.sh` plays parts of
-the game without a window.
+`docs/emulation.md` tells how the port works. `docs/assets.md` describes the
+files of the game and `docs/renderer.md` its 3D view, with a plan for OpenGL.
+`tests/play.sh` plays parts of the game without a window.

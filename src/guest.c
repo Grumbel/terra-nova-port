@@ -11,7 +11,7 @@ static const uint32_t pit_hz = 1193182;
 /* 256 bytes take 512 ns, about 140 million instructions per second. */
 enum { SPEED = 512, SLOWEST = 8192, CALL_NS = 1000 };
 
-enum { DRAW_VIEW = 0x27f04 }; // Runs once per frame of a mission
+enum { DRAW_VIEW = 0x6a700 }; // Draws the 3D view of a mission, once per frame
 
 static uint64_t pit_ns(uint32_t count)
 {
