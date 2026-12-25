@@ -233,9 +233,11 @@ int main(int argc, char **argv)
     }
     if (optind < own)
         snprintf(dos->root, sizeof dos->root, "%s", argv[optind]);
+    else if (getenv("TERRANOVA_DATA"))
+        snprintf(dos->root, sizeof dos->root, "%s", getenv("TERRANOVA_DATA"));
     else
-        default_directory(dos->root, sizeof dos->root, "TERRANOVA_DATA", ".local/share/Steam",
-                          "steamapps/common/Terra Nova Strike Force Centauri");
+        default_directory(dos->root, sizeof dos->root, "XDG_DATA_HOME", ".local/share",
+                          "Steam/steamapps/common/Terra Nova Strike Force Centauri");
     if (saves)
         snprintf(dos->saves, sizeof dos->saves, "%s", saves);
     else if (!default_directory(dos->saves, sizeof dos->saves, "XDG_STATE_HOME", ".local/state",

@@ -1,0 +1,75 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com>
+# Plays parts of the game without a window and compares pictures.
+# Usage: tests/play.sh PROGRAM GAME-DIRECTORY
+set -eu
+program=$1 game=$2
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+failed=0
+
+# play NAME: runs the script from standard input behind the logos
+play() {
+    mkdir -p "$work/$1"
+    { printf '%s\n' '2000 key 1' '6000 key 1' '9000 key 1' '11000 key 1'; cat; } |
+        sed "s|@|$work/$1-|" >"$work/$1.txt"
+    timeout 100 "$program" --headless --saves "$work/${2:-$1}" --script "$work/$1.txt" "$game" \
+        >"$work/$1.log" 2>&1 || { echo "FAIL: $1 ended with an error"; tail -5 "$work/$1.log"; }
+}
+
+mission='14000 move -640 -480
+14500 move 460 375
+15600 click 0
+18000 move -140 82
+18500 click 0
+24000 move 0 -15
+24500 click 0'
+
+check() { # check NAME same|differ PICTURE PICTURE
+    if [ ! -s "$work/$3" ] || [ ! -s "$work/$4" ]; then
+        result=missing
+    elif cmp -s "$work/$3" "$work/$4"; then
+        result=same
+    else
+        result=differ
+    fi
+    if [ $result = "$2" ]; then echo "ok: $1"; else echo "FAIL: $1 ($result)"; failed=1; fi
+}
+
+{ echo "$mission"; echo '30000 save @a.png
+31500 save @b.png
+31600 quit'; } | play idle &
+{ echo "$mission"; echo '28000 axis 1 32767
+30000 save @a.png
+30100 quit'; } | play walk &
+# The first of these runs has failing divisions.
+{ echo "$mission"; echo '28000 axis 0 32767
+31600 pad 7
+32800 axis 0 0
+33000 pad 6
+33500 save @a.png
+33900 save @b.png
+34000 pad 6
+35000 save @c.png
+35100 quit'; } | play strafe &
+{ echo '13000 move -640 -480
+13500 move 186 424
+14000 click 0
+18000 key 1
+22500 move -640 -480
+22600 move 90 90
+23000 pad 0
+26000 move -640 -480
+26200 move 200 120
+26500 click 0
+28000 move -640 -480
+28200 move 253 356
+28500 click 0
+30000 quit'; } | play save &
+wait
+check 'the stick walks' differ idle-a.png walk-a.png
+check 'the pause stops the mission' same strafe-a.png strafe-b.png
+check 'the mission goes on after it' differ strafe-b.png strafe-c.png
+if [ -s "$work/save/TNOVA/SAVE02.RES" ]; then echo 'ok: a game is saved'; else
+    echo 'FAIL: no saved game'; failed=1; fi
+exit $failed

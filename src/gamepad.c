@@ -39,7 +39,7 @@ static const uint16_t mission[COUNT][2] = {
 static const uint16_t menu[COUNT] = {
     [SDL_GAMEPAD_BUTTON_SOUTH] = FIRE,          [RT] = FIRE,
     [SDL_GAMEPAD_BUTTON_EAST] = KEY(ESCAPE),    [SDL_GAMEPAD_BUTTON_WEST] = LOCK,
-    [SDL_GAMEPAD_BUTTON_NORTH] = KEY(RETURN),   [SDL_GAMEPAD_BUTTON_START] = KEY(ESCAPE),
+    [SDL_GAMEPAD_BUTTON_NORTH] = KEY(RETURN),   [SDL_GAMEPAD_BUTTON_START] = KEY(O),
     [SDL_GAMEPAD_BUTTON_DPAD_UP] = KEY(UP),     [SDL_GAMEPAD_BUTTON_DPAD_DOWN] = KEY(DOWN),
     [SDL_GAMEPAD_BUTTON_DPAD_LEFT] = KEY(LEFT), [SDL_GAMEPAD_BUTTON_DPAD_RIGHT] = KEY(RIGHT),
 };
@@ -110,8 +110,10 @@ static void press(Gamepad *p, unsigned button, bool down)
     else if (p->options && menu[button] == KEY(ESCAPE)) {
         p->pressed[button] = KEY(O); // Escape does not close them.
         p->options = false;
-    } else
+    } else {
         p->pressed[button] = menu[button];
+        p->options ^= menu[button] == KEY(O);
+    }
     if (p->pressed[button])
         act(p, p->pressed[button], true);
 }
@@ -197,8 +199,16 @@ void gamepad_update(Gamepad *p)
     float seconds = SDL_min((float)(g->now - p->updated) / SDL_NS_PER_SECOND, .1f);
     p->updated = g->now;
     bool now = guest_in_mission(g);
+    if (!now && !guest_paused(g))
+        p->parked = false;
     if (now != p->mission) {
         aim(p, false);
+        // The sticks may move the cursor during a pause.
+        if (now && p->parked)
+            guest_mouse_place(g, p->pause_x, p->pause_y);
+        p->parked = !now && guest_paused(g);
+        if (p->parked)
+            guest_mouse_position(g, &p->pause_x, &p->pause_y);
         p->mission = now;
         p->run = false;
         for (unsigned i = 0; i < SDL_arraysize(p->held); i++)

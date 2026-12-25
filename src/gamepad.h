@@ -10,8 +10,10 @@ typedef struct {
     bool squad;         // Left shoulder: the second set of actions
     bool aiming;        // Left trigger: the right stick moves the cursor
     bool run;           // Until the left stick is back in the middle
-    bool options; // Opened from a mission
+    bool options; // On the screen, as far as the gamepad knows
     float aim_x, aim_y; // Where the cursor was before
+    bool parked; // The mission is paused, and the cursor was here:
+    float pause_x, pause_y;
     int16_t axes[SDL_GAMEPAD_AXIS_COUNT];
     uint16_t pressed[SDL_GAMEPAD_BUTTON_COUNT + 2]; // What each one holds down, triggers last
     bool held[7];                                   // Keys for the sticks
