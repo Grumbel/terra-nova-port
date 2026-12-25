@@ -19,6 +19,7 @@ does not change. To save, click on the locker at the top left of your
 quarters. The description may stay empty.
 
 - `--fullscreen` starts in full screen. Alt+Enter switches.
+- `--vr` plays with a headset, see below.
 - `--original` starts with the 3D view as the game draws it. Alt+O switches.
 - `--saves DIR`, `--cd FILE` and `--soundfont FILE` choose other files.
 - `--help` lists the rest. Arguments after `--` go to the game.
@@ -53,11 +54,34 @@ options.
 
 `docs/keys.md` lists the keyboard.
 
+## Headset
+
+Start the OpenXR runtime, such as SteamVR or Monado, and then the port with
+`--vr`. In missions you sit in the suit and look around freely. The cockpit
+stays in front of you and follows the view of the game. Menus and maps are a
+screen. The window shows the left eye.
+
+The right controller points at the cockpit and moves the cursor. The rest is as
+on a gamepad:
+
+| Controller | Gamepad |
+| --- | --- |
+| Sticks | Sticks |
+| Right trigger | RT |
+| Left trigger, held | The right stick is the D-pad, and the menu button is Back |
+| Grips | LB and RB |
+| A, B, X, Y (Index: right A, right B, left A, left B) | A, B, X, Y |
+| Menu (Index: press the trackpad) | Start |
+
+Keyboard, mouse and gamepad work, too. Vive and Windows Mixed Reality
+controllers have fewer buttons and lack some functions.
+
 ## Limits
 
 - OpenGL 3.3 is required, also for the original view.
 - The far ground is visible further away than in the game.
-- The game's VR headsets are not supported.
+- The headsets of 1996, which the game knows, are not supported. `--vr` is for
+  those of today.
 - Only the first two axes of the joystick exist for the game. The gamepad
   uses keys for the rest.
 

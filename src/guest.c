@@ -664,7 +664,9 @@ int guest_run(Guest *g, const char *path, const char *arguments)
             e = UC_ERR_EXCEPTION;
             break;
         }
-        if (g->vector == LEAVE_EXCEPTION)
+        if (g->vector == JUMP)
+            g->vector = NO_VECTOR;
+        else if (g->vector == LEAVE_EXCEPTION)
             leave_exception(g);
         else if (g->vector >= EXCEPTION)
             enter_exception(g);

@@ -5,6 +5,13 @@
 
 struct Guest;
 
+/* Where a headset looks, relative to the heading of the suit. Angles are in
+   turns, to the right and up. The tangent is that of half the field of view. */
+typedef struct {
+    bool on;
+    float yaw, pitch, tangent;
+} Look;
+
 typedef struct {
     uint32_t pixels;
     uint16_t width, height;
@@ -33,7 +40,17 @@ typedef struct {
     KnownImage images[1024]; // Of this frame
     bool figure;             // Between start and end of a person in armor
     float figure_z;          // All of its parts have this distance.
+    int figure_anchor;       // Vertex that has it
     float depth[2];          // Of the ends of the particle being drawn
+    Look look;               // Needs the lock
+    struct {                 // The camera of the game, while it draws for a headset
+        enum { OWN_CAMERA, HEAD_CAMERA, CAMERA_AGAIN } state;
+        uint32_t camera, lens;
+        uint8_t old_camera[0x5c], old_lens[0xba];
+        bool pick;
+        float tangent;
+        uint32_t aspect; // Of pixels, for the library
+    } head;
 } Capture;
 
 bool capture_init(Capture *c);
@@ -43,5 +60,7 @@ uc_err capture_hook(struct Guest *g);
 void capture_retrace(struct Guest *g);
 /* The newest frame. It stays valid until the next call. */
 Frame *capture_take(Capture *c, bool *fresh);
+/* Thread-safe. The game uses it from its next frame on. */
+void capture_look(Capture *c, Look look);
 /* For scripts: save the frame of the next shot as the game draws it. */
 bool capture_save_drawn(Capture *c, const char *path);

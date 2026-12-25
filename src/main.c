@@ -3,6 +3,7 @@
 #include "input.h"
 #include "render.h"
 #include "script.h"
+#include "vr.h"
 #include <errno.h>
 #include <getopt.h>
 #include <stdlib.h>
@@ -17,6 +18,9 @@ typedef struct {
     SDL_AtomicInt finished;
     SDL_Window *window;
     SDL_GLContext context;
+    /* A script waits here for the thread of the window to save a picture. */
+    SDL_Semaphore *saved;
+    void *shot_path; // Atomic
 } Host;
 
 static void frame(Guest *g, void *user)
@@ -57,17 +61,24 @@ static bool open_window(Host *h, SDL_WindowFlags flags)
 static void close_window(Host *h)
 {
     if (h->context) {
+        vr_close();
         render_quit();
         SDL_GL_DestroyContext(h->context);
     }
     SDL_DestroyWindow(h->window);
 }
 
-/* For scripts: draw what the window would show. */
+/* For scripts: draw what the window or the headset would show. */
 static void shot(void *user, const char *path)
 {
     Host *h = user;
     int width, height;
+    if (h->saved) {
+        SDL_SetAtomicPointer(&h->shot_path, (void *)path);
+        SDL_WaitSemaphoreTimeout(h->saved, 5000);
+        SDL_SetAtomicPointer(&h->shot_path, NULL);
+        return;
+    }
     if (!h->window && !open_window(h, SDL_WINDOW_HIDDEN)) {
         fprintf(stderr, "No OpenGL: %s\n", SDL_GetError());
         return;
@@ -78,12 +89,31 @@ static void shot(void *user, const char *path)
         fprintf(stderr, "%s: %s\n", path, SDL_GetError());
 }
 
-static bool window(Host *h, bool fullscreen)
+static void draw(Host *h)
 {
-    if (!open_window(h, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
-                            (fullscreen ? SDL_WINDOW_FULLSCREEN : 0)))
-        return false;
-    SDL_GL_SetSwapInterval(1);
+    int width, height;
+    bool ok, headset = vr_active() && vr_frame();
+    static bool waiting;
+    const char *path = SDL_GetAtomicPointer(&h->shot_path);
+    SDL_GetWindowSizeInPixels(h->window, &width, &height);
+    if (headset)
+        vr_mirror(width, height);
+    else
+        render_draw(&h->guest.capture, width, height);
+    if (waiting == headset) // The headset sets the pace.
+        SDL_GL_SetSwapInterval(waiting = !headset);
+    if (path && (headset || !vr_active())) {
+        ok = headset ? vr_save(path) : render_save(path, width, height);
+        if (!ok)
+            fprintf(stderr, "%s: %s\n", path, SDL_GetError());
+        SDL_SetAtomicPointer(&h->shot_path, NULL);
+        SDL_SignalSemaphore(h->saved);
+    }
+    SDL_GL_SwapWindow(h->window);
+}
+
+static void window(Host *h)
+{
     h->input.window = h->window;
     SDL_AtomicInt *original = &h->guest.capture.original;
     while (!SDL_GetAtomicInt(&h->finished)) {
@@ -100,12 +130,8 @@ static bool window(Host *h, bool fullscreen)
             } else
                 input_event(&h->input, &e);
         }
-        int width, height;
-        SDL_GetWindowSizeInPixels(h->window, &width, &height);
-        render_draw(&h->guest.capture, width, height);
-        SDL_GL_SwapWindow(h->window);
+        draw(h);
     }
-    return true;
 }
 
 static void usage(void)
@@ -116,6 +142,7 @@ static void usage(void)
          "  --saves DIR     directory for saved games and settings\n"
          "  --soundfont FILE  instruments for the music\n"
          "  --fullscreen    start in full screen\n"
+         "  --vr            play with a headset, through OpenXR\n"
          "  --original      start with the 3D view as the game draws it (Alt+O)\n"
          "  --headless      no window, and time that does not wait\n"
          "  --script FILE   play back input and save pictures\n"
@@ -186,18 +213,18 @@ static bool make_directories(const char *path)
 
 int main(int argc, char **argv)
 {
-    enum { CD = 256, SAVES, SOUNDFONT, RECORD, FULLSCREEN, HEADLESS, SCRIPT, TRACE, ORIGINAL, HELP };
+    enum { CD = 256, SAVES, SOUNDFONT, RECORD, FULLSCREEN, HEADLESS, SCRIPT, TRACE, ORIGINAL, VR, HELP };
     static const struct option options[] = {
         {"cd", 1, 0, CD},         {"saves", 1, 0, SAVES}, {"fullscreen", 0, 0, FULLSCREEN},
         {"headless", 0, 0, HEADLESS}, {"script", 1, 0, SCRIPT}, {"trace", 0, 0, TRACE},
         {"help", 0, 0, HELP},     {"soundfont", 1, 0, SOUNDFONT}, {"record", 1, 0, RECORD},
-        {"original", 0, 0, ORIGINAL},
+        {"original", 0, 0, ORIGINAL}, {"vr", 0, 0, VR},
         {0}};
     static Host host;
     Host *h = &host;
     Dos *dos = &h->guest.dos;
     const char *cd = NULL, *script = NULL, *saves = NULL, *soundfont = getenv("TERRANOVA_SOUNDFONT");
-    bool headless = false, fullscreen = false;
+    bool headless = false, fullscreen = false, headset = false;
     // Arguments behind "--" are for the game.
     int own = argc;
     for (int i = 1; i < argc && own == argc; i++)
@@ -226,6 +253,9 @@ int main(int argc, char **argv)
             break;
         case HEADLESS:
             headless = true;
+            break;
+        case VR:
+            headset = true;
             break;
         case ORIGINAL:
             SDL_SetAtomicInt(&h->guest.capture.original, 1);
@@ -261,6 +291,8 @@ int main(int argc, char **argv)
         perror(dos->saves);
         return 1;
     }
+    if (headset && !headless) // Runtimes know GLX best. Wayland needs EGL.
+        SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "x11,wayland");
     if (headless) { // Shots need a window, but no screen.
         SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
         SDL_SetAtomicInt(&h->guest.capture.original, 1); // Until the script says "view 1"
@@ -286,12 +318,16 @@ int main(int argc, char **argv)
     if (headless)
         run(h);
     else {
-        SDL_Thread *thread = SDL_CreateThread(run, "guest", h);
-        if (!thread || !window(h, fullscreen)) {
+        SDL_Thread *thread = NULL;
+        h->result = 1;
+        h->saved = SDL_CreateSemaphore(0);
+        if (!open_window(h, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
+                                (fullscreen ? SDL_WINDOW_FULLSCREEN : 0)))
             fprintf(stderr, "SDL: %s\n", SDL_GetError());
-            guest_quit(&h->guest);
-            h->result = 1;
-        }
+        else if (!headset || vr_open(&h->guest, &h->input.gamepad))
+            thread = SDL_CreateThread(run, "guest", h);
+        if (thread)
+            window(h);
         SDL_WaitThread(thread, NULL);
     }
     if (h->guest.trace)
@@ -299,6 +335,7 @@ int main(int argc, char **argv)
                 (unsigned long long)h->guest.sound.sent, h->guest.sound.peak,
                 h->guest.sound.messages);
     close_window(h);
+    SDL_DestroySemaphore(h->saved);
     guest_destroy(&h->guest);
     cd_close(&h->guest.cd);
     SDL_Quit();

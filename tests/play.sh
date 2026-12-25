@@ -59,6 +59,15 @@ check() { # check NAME same|differ PICTURE PICTURE
 29500 shot @b.png
 30500 shot @c.png
 30600 quit'; } | play opengl &
+# A head that looks elsewhere must not change the game, also after new views.
+{ echo "$mission"; echo '26100 view 1
+26200 look 30 10
+33000 key 0x22
+34000 key 0x22
+35000 key 0x30
+37000 shot @a.png
+37500 shot @b.png
+37600 quit'; } | play head &
 { echo '13000 move -640 -480
 13500 move 186 424
 14000 click 0
@@ -79,6 +88,7 @@ check 'the pause stops the mission' same strafe-a.png strafe-b.png
 check 'the mission goes on after it' differ strafe-b.png strafe-c.png
 check 'OpenGL draws the view' differ opengl-a.png opengl-b.png
 check 'the view stays in a pause' same opengl-b.png opengl-c.png
+check 'the game goes on while the head looks elsewhere' differ head-a.png head-b.png
 if grep -q -i 'opengl\|shader' "$work/opengl.log"; then
     echo 'FAIL: OpenGL reports errors'; failed=1; fi
 if [ -s "$work/save/TNOVA/SAVE02.RES" ]; then echo 'ok: a game is saved'; else

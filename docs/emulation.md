@@ -12,6 +12,7 @@ In memory they are `IMAGE_DELTA` higher.
 | `video.c` | VESA 2.0 with a linear framebuffer |
 | `capture.c`, `scene.h` | Records the 3D view while the game draws it |
 | `render.c`, `glutil.c` | Draws the picture and the 3D view with OpenGL |
+| `vr.c`, `stereo.c` | The headset: OpenXR and its controllers, and the picture for each eye |
 | `mouse.c` | Mouse driver |
 | `sound.c` | The drivers of the Audio Interface Library |
 | `input.c`, `gamepad.c` | Keyboard, mouse and gamepad through SDL |

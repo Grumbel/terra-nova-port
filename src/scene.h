@@ -35,6 +35,7 @@ typedef struct {
     int texture; // Or -1 for a plain color
     int table;   // Line of the tables, or -1
     int blend;   // Line that gives the new color for each one behind, or 0
+    int anchor;  // Vertex whose distance counts for all of it, or -1
     uint8_t color;
     bool translucent;
 } SceneDraw;
@@ -46,6 +47,10 @@ typedef struct {
     /* Row, minus the height, and column of the camera in cells, and what one
        cell along each adds to x, y and z */
     float position[3], matrix[3][3];
+    /* The matrix of the camera that the interface belongs to. It is another one
+       if the scene was recorded for a headset. */
+    float camera[3][3];
+    bool wide;
     float wind[2];
     uint8_t horizon[4]; // Colors of the sky behind the clouds, the last one far away
     uint8_t tables[SCENE_TABLES][256];

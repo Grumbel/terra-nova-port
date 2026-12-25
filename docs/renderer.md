@@ -110,6 +110,39 @@ three small cameras (B) work alike with colors FD to FB.
 - Lines and dots are as thick as a pixel of the game.
 - A blend table becomes the color and opacity that come closest.
 
+## With a headset
+
+The game only collects objects in its narrow view. So `capture.c` stops it at
+`6adb4`, which draws a view from a camera (eax) and a lens (edx), and replaces
+the direction with that of the head and the lens with a wide one. At `6ae6b` the
+scene is recorded. Then `6adb4` starts again with the values of the game, but
+without the scene (`6a2d8`), so that aim, markers and interface are as always.
+`Scene.matrix` is the camera of the recording and `Scene.camera` that of the
+game. Any camera can draw the scene, so the headset has its own frame rate.
+
+| Lens | |
+| --- | --- |
+| `0`, `4` | Zoom across and down |
+| `8`, `C` | The same times half the size in pixels |
+| `10`, `14` | Half the size |
+| `18`, `1A` | Half the angles, u16 |
+| `1C` | Canvas |
+| `40` | Memory for the view. The game allocates it while it draws |
+| `A9` | Cursor: flag, column, row, a color, address of the pixel, object found |
+
+- The game finds the object under the cursor by watching one pixel. That pixel
+  moves to where the wide view has the same direction.
+- The library takes one zoom, and the other one follows from the height of a
+  pixel (`[14a8cc]`), which changes meanwhile.
+- A camera has its heading at C and the pitch at 16. Positive looks down.
+- The cockpit is a surface 10 m away, as large as the view of the game, so that
+  the crosshair is on the target. With zoom, it shows the view as a picture.
+- A cell counts as 0.75 m, as the eyes are 3.7 cells above the ground.
+- Between two frames of the game, the suit moves on evenly.
+
+`look YAW PITCH` in a script records for a head without a headset. A `shot` then
+shows the view of the game as always.
+
 ## Checked
 
 For the same frame, scripts can save the view of the game (`drawn`) and that of
@@ -130,4 +163,7 @@ with nearly the same colors.
 - Trees in infrared are darker than in the game.
 - Particles and flakes lie on whole pixels of the game.
 - The game still draws its own view, which takes most of the time.
+- With a headset, an object under the cursor is not found while the head looks
+  elsewhere, and quick turns show objects at the edge a moment late.
+- Images of people and trees face the camera of the recording, not each eye.
 - Not examined: maps at night, planets on the horizon.

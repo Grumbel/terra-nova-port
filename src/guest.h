@@ -34,8 +34,8 @@ enum {
 };
 
 /* Values of Guest.vector: an interrupt, an exception with its number added,
-   or nothing */
-enum { NO_VECTOR = -1, EXCEPTION = 256, LEAVE_EXCEPTION = 512 };
+   only a jump to Guest.resume, or nothing */
+enum { NO_VECTOR = -1, EXCEPTION = 256, LEAVE_EXCEPTION = 512, JUMP };
 
 typedef struct {
     uint32_t base, limit;
@@ -136,6 +136,8 @@ void guest_mouse_move(Guest *g, float dx, float dy);
 /* In the range that the game has set */
 void guest_mouse_position(Guest *g, float *x, float *y);
 void guest_mouse_place(Guest *g, float x, float y);
+/* As fractions of that range */
+void guest_mouse_point(Guest *g, float x, float y);
 void guest_mouse_button(Guest *g, unsigned button, bool down);
 /* Axes of the joystick, from -1 to 1 */
 void guest_joystick(Guest *g, float x, float y);

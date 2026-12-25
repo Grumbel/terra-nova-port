@@ -83,6 +83,8 @@ void script_run(Script *s, Guest *g, Gamepad *pad)
             capture_save_drawn(&g->capture, l->text);
         } else if (!strcmp(l->action, "view")) {
             SDL_SetAtomicInt(&g->capture.original, !l->a);
+        } else if (!strcmp(l->action, "look")) {
+            capture_look(&g->capture, (Look){true, l->a / 360.0f, l->b / 360.0f, 1.5f});
         } else if (!strcmp(l->action, "quit"))
             guest_stop(g, 0);
     }

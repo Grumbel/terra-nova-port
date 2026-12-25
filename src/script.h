@@ -5,7 +5,8 @@
 /* Input at given times, for tests. Each line has a time in milliseconds and
    one of: key SCAN, down SCAN, up SCAN, move DX DY, click BUTTON,
    axis NUMBER VALUE, pad NUMBER, hold NUMBER, free NUMBER, save FILE, quit,
-   shot FILE (as in the window), drawn FILE (the same by the game), view 0 (that of the game) or 1 (OpenGL).
+   shot FILE (as in the window), drawn FILE (the same by the game), view 0 (that of the game) or 1 (OpenGL),
+   look YAW PITCH (record the scene for a head that looks there, in degrees).
    Numbers of axes and gamepad buttons are those of SDL. */
 typedef struct {
     uint64_t ms;

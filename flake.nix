@@ -45,7 +45,14 @@
             src = ./src;
             strictDeps = true;
             nativeBuildInputs = [ pkgs.pkg-config ];
-            buildInputs = [ pkgs.sdl3 pkgs.libepoxy pkgs.fluidsynth unicorn ];
+            buildInputs = [
+              pkgs.sdl3
+              pkgs.libepoxy
+              pkgs.libx11
+              pkgs.openxr-loader
+              pkgs.fluidsynth
+              unicorn
+            ];
             makeFlags = [ "PREFIX=$(out)" ];
             env.NIX_CFLAGS_COMPILE =
               "-DSOUNDFONT_PATH=\"${pkgs.soundfont-generaluser-gs}/share/soundfonts/GeneralUser-GS.sf2\"";

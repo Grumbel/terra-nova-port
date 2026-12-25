@@ -6,7 +6,7 @@
 enum { UNIT_PALETTE, UNIT_TABLES, UNIT_PIXELS, UNIT_CELLS, UNIT_FINE };
 enum { CHUNK = 32, FINE_CHUNKS = 16, COARSE_CHUNKS = 8 };
 
-static const float near_z = 0.02f, far_z = 2000;
+static const float far_z = 2000;
 
 /* Colors are numbers up to the end, as in the game: a texel goes through the
    tables for light and haze and then the palette. Filtering comes last. */
@@ -34,7 +34,7 @@ static const char quad_vertex[] = "out vec2 at;\n"
                                   "void main()\n"
                                   "{\n"
                                   "    at = vec2(gl_VertexID & 1, gl_VertexID >> 1);\n"
-                                  "    gl_Position = vec4(at * 2.0 - 1.0, 0.0, 1.0);\n"
+                                  "    gl_Position = vec4(at * 2.0 - 1.0, 1.0, 1.0);\n"
                                   "}\n";
 
 /* The clouds are a plane over the camera with one texel per cell. */
@@ -236,11 +236,13 @@ static const char ground_fragment[] =
 
 static const char object_vertex[] = "layout(location = 0) in vec3 position;\n"
                                     "layout(location = 1) in vec2 texel;\n"
+                                    "uniform mat3 turn;\n"
+                                    "uniform vec3 shift;\n"
                                     "out vec2 spot;\n"
                                     "void main()\n"
                                     "{\n"
                                     "    spot = texel;\n"
-                                    "    gl_Position = project(position);\n"
+                                    "    gl_Position = project(turn * position - shift);\n"
                                     "}\n";
 
 static const char object_fragment[] =
@@ -314,10 +316,28 @@ static const char picture_fragment[] =
     "                 mix(texel(cell + ivec2(0, 1)), texel(cell + ivec2(1, 1)), f.x), f.y);\n"
     "}\n";
 
+/* A finished picture somewhere in space */
+static const char quad_in_space_vertex[] = "uniform vec4 corners[4];\n"
+                                           "out vec2 at;\n"
+                                           "void main()\n"
+                                           "{\n"
+                                           "    at = vec2(gl_VertexID & 1, gl_VertexID >> 1);\n"
+                                           "    gl_Position = corners[gl_VertexID];\n"
+                                           "}\n";
+
+static const char copy_fragment[] = "in vec2 at;\n"
+                                    "out vec4 result;\n"
+                                    "uniform sampler2D image;\n"
+                                    "void main()\n"
+                                    "{\n"
+                                    "    result = texture(image, at);\n"
+                                    "}\n";
+
 static struct {
-    GLuint sky, ground, object, picture; // Programs
+    GLuint sky, ground, object, picture, copy; // Programs
     GLuint palette, tables, cells[2], tiles, clouds, screen, empty;
     GLuint array, plain_array, buffer;
+    GLuint panel, panel_buffer, panel_depth;
     GLuint textures[SCENE_TEXTURES];
     float low[2][FINE_CHUNKS * FINE_CHUNKS], high[2][FINE_CHUNKS * FINE_CHUNKS];
     unsigned ground_serial, tiles_serial, clouds_serial;
@@ -350,7 +370,6 @@ static GLuint make_program(const char *vertex, const char *fragment)
     glUniform1i(at(p, "pixels"), UNIT_PIXELS);
     glUniform1i(at(p, "cells"), UNIT_CELLS);
     glUniform1i(at(p, "fine"), UNIT_FINE);
-    glUniform2f(at(p, "depth_range"), near_z, far_z);
     return p;
 }
 
@@ -366,17 +385,25 @@ static void bytes(GLsizei width, GLsizei height, const void *pixels)
                  pixels);
 }
 
+/* The opacity of what is behind stays, for pictures with a hole. */
+static void set_blending(void)
+{
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+}
+
 bool render_init(void)
 {
     r.sky = make_program(quad_vertex, sky_fragment);
     r.ground = make_program(ground_vertex, ground_fragment);
     r.object = make_program(object_vertex, object_fragment);
     r.picture = make_program(quad_vertex, picture_fragment);
-    if (!r.sky || !r.ground || !r.object || !r.picture)
+    r.copy = make_program(quad_in_space_vertex, copy_fragment);
+    if (!r.sky || !r.ground || !r.object || !r.picture || !r.copy)
         return false;
     glUseProgram(r.ground);
     glUniform1fv(at(r.ground, "stops"), 16, haze_stops);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    set_blending();
     glDepthFunc(GL_LEQUAL); // Later parts of an object lie on top.
     glActiveTexture(GL_TEXTURE0 + UNIT_PIXELS);
     r.palette = gl_table(GL_TEXTURE_2D);
@@ -407,6 +434,9 @@ void render_quit(void)
                          r.tiles,   r.clouds, r.screen,   r.empty};
     glDeleteTextures(SDL_arraysize(textures), textures);
     glDeleteTextures(SCENE_TEXTURES, r.textures);
+    glDeleteTextures(1, &r.panel);
+    glDeleteRenderbuffers(1, &r.panel_depth);
+    glDeleteFramebuffers(1, &r.panel_buffer);
     glDeleteBuffers(1, &r.buffer);
     glDeleteVertexArrays(1, &r.array);
     glDeleteVertexArrays(1, &r.plain_array);
@@ -414,6 +444,7 @@ void render_quit(void)
     glDeleteProgram(r.ground);
     glDeleteProgram(r.object);
     glDeleteProgram(r.picture);
+    glDeleteProgram(r.copy);
     memset(&r, 0, sizeof r);
 }
 
@@ -487,6 +518,20 @@ static void upload_frame(const Frame *f)
     bytes(p->width, p->height, p->pixels);
 }
 
+/* The matrices of a view only scale and turn. */
+static void invert(const float m[3][3], float out[3][3])
+{
+    float det = 0;
+    for (int i = 0; i < 3; i++)
+        det += m[0][i] *
+               (m[1][(i + 1) % 3] * m[2][(i + 2) % 3] - m[1][(i + 2) % 3] * m[2][(i + 1) % 3]);
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++)
+            out[i][j] = (m[(j + 1) % 3][(i + 1) % 3] * m[(j + 2) % 3][(i + 2) % 3] -
+                         m[(j + 1) % 3][(i + 2) % 3] * m[(j + 2) % 3][(i + 1) % 3]) /
+                        (det ? det : 1);
+}
+
 static void upload_scene(const Scene *s)
 {
     bind(UNIT_TABLES, GL_TEXTURE_2D, r.tables);
@@ -496,30 +541,31 @@ static void upload_scene(const Scene *s)
                  GL_STREAM_DRAW);
 }
 
-static bool chunk_visible(const Scene *s, int grid, int chunks, int number, float cell, float start)
+static bool chunk_visible(const RenderView *view, const float *camera, int grid, int chunks,
+                          int number, float cell, float start)
 {
     float low = r.low[grid][number], high = r.high[grid][number];
     unsigned outside = 31;
     for (int i = 0; i < 8; i++) {
         float col = (number % chunks + (i & 1)) * CHUNK * cell + start;
         float row = (number / chunks + (i >> 1 & 1)) * CHUNK * cell + start;
-        float p[3] = {row - s->position[0], -(i & 4 ? high : low) - s->position[1],
-                      col - s->position[2]};
+        float p[3] = {row - camera[0], -(i & 4 ? high : low) - camera[1], col - camera[2]};
         float v[3] = {0};
         for (int j = 0; j < 3; j++)
             for (int k = 0; k < 3; k++)
-                v[k] += p[j] * s->matrix[j][k];
-        outside &= (v[0] > v[2]) | (v[0] < -v[2]) << 1 | (v[1] > v[2]) << 2 | (v[1] < -v[2]) << 3 |
+                v[k] += p[j] * view->matrix[j][k];
+        outside &= (v[0] < view->left * v[2]) | (v[0] > view->right * v[2]) << 1 |
+                   (v[1] < view->bottom * v[2]) << 2 | (v[1] > view->top * v[2]) << 3 |
                    (v[2] < 0) << 4;
     }
     return !outside;
 }
 
-static void draw_ground(const Scene *s)
+static void draw_ground(const RenderView *view, const float *camera)
 {
     glUseProgram(r.ground);
-    glUniform3fv(at(r.ground, "camera"), 1, s->position);
-    glUniformMatrix3fv(at(r.ground, "to_view"), 1, GL_FALSE, &s->matrix[0][0]);
+    glUniform3fv(at(r.ground, "camera"), 1, camera);
+    glUniformMatrix3fv(at(r.ground, "to_view"), 1, GL_FALSE, &view->matrix[0][0]);
     bind(UNIT_PIXELS, GL_TEXTURE_2D_ARRAY, r.tiles);
     glBindVertexArray(r.plain_array);
     glUniform1i(at(r.ground, "walls"), 0);
@@ -533,7 +579,7 @@ static void draw_ground(const Scene *s)
             // The fine grid replaces the middle of the coarse one.
             if (grid && x >= 2 && x < 6 && y >= 2 && y < 6)
                 continue;
-            if (chunk_visible(s, grid, chunks, i, cell, start))
+            if (chunk_visible(view, camera, grid, chunks, i, cell, start))
                 glDrawArrays(GL_TRIANGLES, i * CHUNK * CHUNK * 6, CHUNK * CHUNK * 6);
         }
     }
@@ -562,13 +608,43 @@ static void fit_blend(const uint8_t *table, const uint8_t *palette, float fill[4
     fill[3] = 1 - kept;
 }
 
-static void draw_objects(Capture *c, const Scene *s, const uint8_t *palette)
+/* All of a person lies at one distance, whatever the view. */
+static void set_depth(const Scene *s, int anchor, const float turn[3][3], const float *shift,
+                      float near)
 {
+    if (anchor < 0) {
+        glDepthRange(0, 1);
+        return;
+    }
+    const SceneVertex *v = &s->vertices[anchor];
+    float z = v->x * turn[0][2] + v->y * turn[1][2] + v->z * turn[2][2] - shift[2];
+    z = fmaxf(z, near);
+    float depth = ((far_z + near) - 2 * far_z * near / z) / (far_z - near) / 2 + 0.5f;
+    glDepthRange(depth, depth);
+}
+
+static void draw_objects(Capture *c, const Scene *s, const RenderView *view,
+                         const uint8_t *palette)
+{
+    // From the view in the recording to the world, and to this view
+    float to_world[3][3], turn[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, shift[3] = {0};
+    invert(s->matrix, to_world);
+    if (memcmp(s->matrix, view->matrix, sizeof s->matrix))
+        for (int i = 0; i < 9; i++) {
+            turn[i / 3][i % 3] = 0;
+            for (int j = 0; j < 3; j++)
+                turn[i / 3][i % 3] += to_world[i / 3][j] * view->matrix[j][i % 3];
+        }
+    for (int i = 0; i < 9; i++)
+        shift[i % 3] += view->offset[i / 3] * view->matrix[i / 3][i % 3];
+    int anchor = -1;
     float fills[SCENE_TABLES][4] = {0};
     GLint fill = at(r.object, "fill");
     GLint table = at(r.object, "table"), plain = at(r.object, "plain");
     GLint clear = at(r.object, "clear"), opacity = at(r.object, "opacity");
     glUseProgram(r.object);
+    glUniformMatrix3fv(at(r.object, "turn"), 1, GL_FALSE, turn[0]);
+    glUniform3fv(at(r.object, "shift"), 1, shift);
     glBindVertexArray(r.array);
     glEnable(GL_BLEND);
     for (int i = 0; i < s->draw_count; i++) {
@@ -584,65 +660,68 @@ static void draw_objects(Capture *c, const Scene *s, const uint8_t *palette)
         glUniform1i(clear, d->texture >= 0 && c->assets->textures[d->texture].transparent);
         bind(UNIT_PIXELS, GL_TEXTURE_2D, d->texture < 0 ? r.empty : object_texture(c, d->texture));
         glDepthMask(!d->translucent);
+        if (d->anchor != anchor)
+            set_depth(s, anchor = d->anchor, turn, shift, view->near);
         glDrawArrays(GL_TRIANGLE_FAN, d->first, d->count);
     }
+    glDepthRange(0, 1);
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
 }
 
-static void draw_view(Capture *c, const Frame *f, const Scene *s)
+/* Clears nothing, as the sky fills the view. */
+static void draw_view(Capture *c, const Frame *f, const Scene *s, const RenderView *view)
 {
-    upload_scene(s);
-    float pw = f->picture.width, ph = f->picture.height;
-    float window[4] = {s->width / pw, s->height / ph, (2 * s->left + s->width) / pw - 1,
-                       1 - (2 * s->top + s->height) / ph};
+    float camera[3], to_world[3][3];
+    for (int i = 0; i < 3; i++)
+        camera[i] = s->position[i] + view->offset[i];
+    invert(view->matrix, to_world);
     GLuint programs[] = {r.sky, r.ground, r.object};
     for (int i = 0; i < 3; i++) {
         glUseProgram(programs[i]);
-        glUniform4fv(at(programs[i], "window"), 1, window);
+        glUniform4fv(at(programs[i], "window"), 1, view->window);
+        glUniform2f(at(programs[i], "depth_range"), view->near, far_z);
     }
-    // Rays: the inverse of the matrix, which only scales and turns
-    const float (*m)[3] = s->matrix;
-    float inverse[9], det = 0;
-    for (int i = 0; i < 3; i++)
-        det += m[0][i] *
-               (m[1][(i + 1) % 3] * m[2][(i + 2) % 3] - m[1][(i + 2) % 3] * m[2][(i + 1) % 3]);
-    for (int i = 0; i < 3; i++)
-        for (int j = 0; j < 3; j++) // Cofactors, for columns of rays
-            inverse[i * 3 + j] = (m[(j + 1) % 3][(i + 1) % 3] * m[(j + 2) % 3][(i + 2) % 3] -
-                                  m[(j + 1) % 3][(i + 2) % 3] * m[(j + 2) % 3][(i + 1) % 3]) /
-                                 (det ? det : 1);
+    glEnable(GL_DEPTH_TEST);
+    draw_ground(view, camera);
+    // As far away as possible, so that it fills what is left
     glUseProgram(r.sky);
-    glUniformMatrix3fv(at(r.sky, "to_world"), 1, GL_FALSE, inverse);
-    glUniform3fv(at(r.sky, "camera"), 1, s->position);
+    glUniformMatrix3fv(at(r.sky, "to_world"), 1, GL_FALSE, to_world[0]);
+    glUniform3fv(at(r.sky, "camera"), 1, camera);
     glUniform2fv(at(r.sky, "wind"), 1, s->wind);
     glUniform4i(at(r.sky, "horizon"), s->horizon[0], s->horizon[1], s->horizon[2], s->horizon[3]);
     bind(UNIT_PIXELS, GL_TEXTURE_2D, r.clouds);
     glBindVertexArray(r.plain_array);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-    glEnable(GL_DEPTH_TEST);
-    draw_ground(s);
-    draw_objects(c, s, f->picture.palette);
+    draw_objects(c, s, view, f->picture.palette);
     glDisable(GL_DEPTH_TEST);
 }
 
-void render_draw(Capture *c, int width, int height)
+const Frame *render_update(Capture *c, bool *fresh)
 {
-    bool fresh;
-    const Frame *f = capture_take(c, &fresh);
-    int w = SDL_min(width, height * 4 / 3), h = SDL_min(height, width * 3 / 4);
-    glViewport(0, 0, width, height);
-    glClearColor(0, 0, 0, 1);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    if (!f->picture.width)
-        return;
-    int left = (width - w) / 2, low = (height - h) / 2;
-    glViewport(left, low, w, h);
-    if (fresh)
-        upload_frame(f);
-    upload_assets(c);
-    float sx = (float)w / f->picture.width, sy = (float)h / f->picture.height;
+    const Frame *f = capture_take(c, fresh);
+    if (f->picture.width) {
+        if (*fresh)
+            upload_frame(f);
+        upload_assets(c);
+    }
+    return f;
+}
+
+void render_scene(Capture *c, const Frame *f, const RenderView *view)
+{
+    upload_scene(&f->scenes[0]);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    draw_view(c, f, &f->scenes[0], view);
+}
+
+/* The picture of the game with its views. Without the main one, there is a
+   transparent hole. */
+static void draw_picture(Capture *c, const Frame *f, int left, int low, int w, int h, bool hole)
+{
+    float pw = f->picture.width, ph = f->picture.height, sx = w / pw, sy = h / ph;
     GLint views[SCENES][4] = {0};
+    glViewport(left, low, w, h);
     glEnable(GL_SCISSOR_TEST);
     for (int i = 0; i < SCENES; i++) {
         const Scene *s = &f->scenes[i];
@@ -652,10 +731,19 @@ void render_draw(Capture *c, int width, int height)
         views[i][1] = s->top;
         views[i][2] = s->left + s->width;
         views[i][3] = s->top + s->height;
+        if (!i && hole)
+            continue;
         glScissor(left + (int)(s->left * sx), low + (int)(h - views[i][3] * sy),
                   (int)(s->width * sx) + 2, (int)(s->height * sy) + 2);
         glClear(GL_DEPTH_BUFFER_BIT);
-        draw_view(c, f, s);
+        RenderView view = {.left = -1, .right = 1, .bottom = -1, .top = 1, .near = 0.02f};
+        view.window[0] = s->width / pw;
+        view.window[1] = s->height / ph;
+        view.window[2] = (2 * s->left + s->width) / pw - 1;
+        view.window[3] = 1 - (2 * s->top + s->height) / ph;
+        memcpy(view.matrix, s->camera, sizeof view.matrix);
+        upload_scene(s);
+        draw_view(c, f, s, &view);
     }
     glDisable(GL_SCISSOR_TEST);
     glUseProgram(r.picture);
@@ -666,7 +754,65 @@ void render_draw(Capture *c, int width, int height)
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    set_blending();
+    glDisable(GL_BLEND);
+}
+
+void render_draw(Capture *c, int width, int height)
+{
+    bool fresh;
+    const Frame *f = render_update(c, &fresh);
+    int w = SDL_min(width, height * 4 / 3), h = SDL_min(height, width * 3 / 4);
+    glViewport(0, 0, width, height);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    if (f->picture.width)
+        draw_picture(c, f, (width - w) / 2, (height - h) / 2, w, h, false);
+}
+
+GLuint render_panel(Capture *c, const Frame *f, bool hole)
+{
+    enum { WIDTH = 1600, HEIGHT = 1200 };
+    GLint before;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &before);
+    glActiveTexture(GL_TEXTURE0 + UNIT_PIXELS);
+    if (!r.panel) {
+        glGenTextures(1, &r.panel);
+        glBindTexture(GL_TEXTURE_2D, r.panel);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, WIDTH, HEIGHT, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glGenRenderbuffers(1, &r.panel_depth);
+        glBindRenderbuffer(GL_RENDERBUFFER, r.panel_depth);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, WIDTH, HEIGHT);
+        glGenFramebuffers(1, &r.panel_buffer);
+        glBindFramebuffer(GL_FRAMEBUFFER, r.panel_buffer);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, r.panel, 0);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER,
+                                  r.panel_depth);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, r.panel_buffer);
+    glClearColor(0, 0, 0, 0);
+    glClear(GL_COLOR_BUFFER_BIT);
+    draw_picture(c, f, 0, 0, WIDTH, HEIGHT, hole);
+    glBindFramebuffer(GL_FRAMEBUFFER, before);
+    bind(UNIT_PIXELS, GL_TEXTURE_2D, r.panel);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    return r.panel;
+}
+
+void render_texture(GLuint texture, const float corners[4][4])
+{
+    glUseProgram(r.copy);
+    glUniform4fv(at(r.copy, "corners"), 4, corners[0]);
+    glUniform1i(at(r.copy, "image"), UNIT_PIXELS);
+    bind(UNIT_PIXELS, GL_TEXTURE_2D, texture);
+    glBindVertexArray(r.plain_array);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    set_blending();
     glDisable(GL_BLEND);
 }
 

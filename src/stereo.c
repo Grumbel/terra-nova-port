@@ -1,0 +1,218 @@
+/* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
+#include "stereo.h"
+#include <math.h>
+
+static const float cells_per_meter = 1 / 0.75f; // Eyes are 3.7 cells above the ground.
+static const float cockpit_distance = 10;       // The aim is far away, too.
+static const float screen_distance = 3, screen_width = 3.4f;
+static const float lens = 1.1f, pixel_aspect = 1.2f; // Of the game, see capture.c
+
+static struct {
+    const Frame *frame;
+    bool world; // The scene is around the player
+    GLuint panel;
+    /* The suit: position in cells and heading as the direction in front of it.
+       The game draws fewer frames than the headset, so move from the last one
+       to the newest. */
+    float position[3], front[2], last_position[3], last_front[2];
+    uint64_t arrived, interval;
+    float now_position[3], now_front[2]; // The same for both eyes
+    /* The picture in the room: top left corner, and its edges */
+    float corner[3], across[3], down[3];
+} st;
+
+static float dot(const float *a, const float *b)
+{
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+/* From the room to the world, whose axes are row, minus height and column */
+static void to_world(const float front[2], const float *v, float out[3])
+{
+    out[0] = v[0] * front[1] - v[2] * front[0];
+    out[1] = -v[1];
+    out[2] = -v[0] * front[0] - v[2] * front[1];
+}
+
+static float progress(void)
+{
+    uint64_t passed = SDL_GetTicksNS() - st.arrived;
+    return st.interval && passed < st.interval ? (float)passed / st.interval : 1;
+}
+
+static void suit(float position[3], float front[2])
+{
+    float t = progress();
+    for (int i = 0; i < 3; i++)
+        position[i] = st.last_position[i] + (st.position[i] - st.last_position[i]) * t;
+    for (int i = 0; i < 2; i++)
+        front[i] = st.last_front[i] + (st.front[i] - st.last_front[i]) * t;
+    float length = hypotf(front[0], front[1]);
+    front[0] /= length;
+    front[1] /= length;
+}
+
+static void move_suit(const Scene *s, bool was_there)
+{
+    float position[3], front[2] = {s->camera[0][2], s->camera[2][2]}, distance = 0;
+    float length = hypotf(front[0], front[1]);
+    uint64_t now = SDL_GetTicksNS();
+    if (length <= 0)
+        return;
+    front[0] /= length;
+    front[1] /= length;
+    if (was_there)
+        suit(st.last_position, st.last_front);
+    memcpy(position, s->position, sizeof position);
+    for (int i = 0; i < 3; i++)
+        distance = fmaxf(distance, fabsf(position[i] - st.last_position[i]));
+    float turned = front[0] * st.last_front[0] + front[1] * st.last_front[1];
+    memcpy(st.position, position, sizeof position);
+    memcpy(st.front, front, sizeof front);
+    if (!was_there || distance > 5 || turned < 0.7f) { // Another place
+        memcpy(st.last_position, position, sizeof position);
+        memcpy(st.last_front, front, sizeof front);
+    }
+    st.interval = SDL_min(now - st.arrived, 100 * SDL_NS_PER_MS);
+    st.arrived = now;
+}
+
+/* The interface surrounds the view of the game, where the lens without zoom
+   puts each pixel. */
+static void place_cockpit(const Frame *f)
+{
+    const Scene *s = &f->scenes[0];
+    float axes[3][3]; // Of the camera of the game, in the room
+    for (int i = 0; i < 3; i++) {
+        const float v[3] = {s->camera[0][i], s->camera[1][i], s->camera[2][i]};
+        float length = sqrtf(dot(v, v));
+        axes[i][0] = (v[0] * st.front[1] - v[2] * st.front[0]) / length;
+        axes[i][1] = -v[1] / length;
+        axes[i][2] = -(v[0] * st.front[0] + v[2] * st.front[1]) / length;
+    }
+    float pixel = cockpit_distance / (lens * s->width / 2);
+    float left = -(s->left + s->width / 2.0f) * pixel;
+    float top = (s->top + s->height / 2.0f) * pixel * pixel_aspect;
+    for (int i = 0; i < 3; i++) {
+        st.corner[i] = axes[0][i] * left + axes[1][i] * top + axes[2][i] * cockpit_distance;
+        st.across[i] = axes[0][i] * f->picture.width * pixel;
+        st.down[i] = -axes[1][i] * f->picture.height * pixel * pixel_aspect;
+    }
+}
+
+static void place_screen(void)
+{
+    const float height = screen_width * 3 / 4;
+    memcpy(st.corner, (float[3]){-screen_width / 2, height / 2, -screen_distance},
+           sizeof st.corner);
+    memcpy(st.across, (float[3]){screen_width, 0, 0}, sizeof st.across);
+    memcpy(st.down, (float[3]){0, -height, 0}, sizeof st.down);
+}
+
+static void look(Capture *c, const Eye eyes[2])
+{
+    const float *back = eyes[0].axes[2];
+    float tangent = 0;
+    for (int i = 0; i < 2; i++) {
+        tangent = fmaxf(tangent, fmaxf(-eyes[i].left, eyes[i].right));
+        tangent = fmaxf(tangent, fmaxf(-eyes[i].bottom, eyes[i].top));
+    }
+    // Some more, as the head goes on turning until the frame is there
+    tangent = fminf(fmaxf(tangent * 1.25f, 1), 2);
+    capture_look(c, (Look){true, atan2f(-back[0], back[2]) / (2 * SDL_PI_F),
+                           asinf(SDL_clamp(-back[1], -1.f, 1.f)) / (2 * SDL_PI_F), tangent});
+}
+
+static void arrange(Capture *c)
+{
+    const Scene *s = &st.frame->scenes[0];
+    bool was_there = st.world, zoomed = false;
+    st.world = s->valid;
+    if (s->valid) {
+        // With zoom, the view is a picture in the cockpit.
+        float zoom = hypotf(hypotf(s->camera[0][0], s->camera[1][0]), s->camera[2][0]) /
+                     hypotf(hypotf(s->camera[0][2], s->camera[1][2]), s->camera[2][2]) / lens;
+        zoomed = zoom < 0.95f || zoom > 1.05f;
+        move_suit(s, was_there);
+        place_cockpit(st.frame);
+    } else
+        place_screen();
+    st.panel = render_panel(c, st.frame, !zoomed);
+}
+
+void stereo_update(Capture *c, const Eye eyes[2])
+{
+    bool fresh;
+    look(c, eyes);
+    st.frame = render_update(c, &fresh);
+    if (fresh || !st.panel)
+        arrange(c);
+    if (st.world)
+        suit(st.now_position, st.now_front);
+}
+
+static void draw_world(Capture *c, const Eye *eye, const float window[4])
+{
+    RenderView v = {.left = eye->left,
+                    .right = eye->right,
+                    .bottom = eye->bottom,
+                    .top = eye->top,
+                    .near = 0.1f};
+    to_world(st.now_front, eye->position, v.offset);
+    for (int i = 0; i < 3; i++) {
+        float axis[3];
+        to_world(st.now_front, eye->axes[i], axis);
+        for (int j = 0; j < 3; j++)
+            v.matrix[j][i] = i == 2 ? -axis[j] : axis[j];
+        v.offset[i] = v.offset[i] * cells_per_meter + st.now_position[i] - st.position[i];
+    }
+    memcpy(v.window, window, sizeof v.window);
+    render_scene(c, st.frame, &v);
+}
+
+void stereo_draw(Capture *c, const Eye *eye, int width, int height)
+{
+    float w = eye->right - eye->left, h = eye->top - eye->bottom;
+    const float window[4] = {2 / w, 2 / h, -(eye->right + eye->left) / w,
+                             -(eye->top + eye->bottom) / h};
+    glViewport(0, 0, width, height);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    if (!st.frame || !st.frame->picture.width)
+        return;
+    if (st.world)
+        draw_world(c, eye, window);
+    float corners[4][4];
+    for (int i = 0; i < 4; i++) {
+        float p[3];
+        for (int j = 0; j < 3; j++)
+            p[j] = st.corner[j] + (i & 1) * st.across[j] + (i < 2) * st.down[j] - eye->position[j];
+        float z = -dot(p, eye->axes[2]);
+        corners[i][0] = dot(p, eye->axes[0]) * window[0] + z * window[2];
+        corners[i][1] = dot(p, eye->axes[1]) * window[1] + z * window[3];
+        corners[i][2] = 0;
+        corners[i][3] = z;
+    }
+    render_texture(st.panel, corners);
+}
+
+bool stereo_point(const float origin[3], const float direction[3], float *x, float *y)
+{
+    const float *a = st.across, *d = st.down, margin = 0.15f;
+    float normal[3], p[3];
+    for (int i = 0; i < 3; i++)
+        normal[i] = a[(i + 1) % 3] * d[(i + 2) % 3] - a[(i + 2) % 3] * d[(i + 1) % 3];
+    float slope = dot(direction, normal);
+    if (!slope)
+        return false;
+    float distance = (dot(st.corner, normal) - dot(origin, normal)) / slope;
+    for (int i = 0; i < 3; i++)
+        p[i] = origin[i] + direction[i] * distance - st.corner[i];
+    *x = dot(p, a) / dot(a, a);
+    *y = dot(p, d) / dot(d, d);
+    if (distance <= 0 || *x < -margin || *x > 1 + margin || *y < -margin || *y > 1 + margin)
+        return false;
+    *x = SDL_clamp(*x, 0.f, 1.f);
+    *y = SDL_clamp(*y, 0.f, 1.f);
+    return true;
+}

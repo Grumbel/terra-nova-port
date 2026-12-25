@@ -4,6 +4,9 @@
 
 /* Functions of the game, as linked. docs/renderer.md describes them. */
 enum {
+    DRAW_CAMERA = 0x6adb4, // With a camera in eax and a lens in edx
+    CAMERA_START = 0x6adbd,
+    CAMERA_DRAWN = 0x6ae6b,
     DRAW_SCENE = 0x6a2d8,
     SCENE_DRAWN = 0x6a804,
     FRAME_SHOWN = 0xaaaa0,
@@ -60,9 +63,27 @@ enum {
     LINE_COLOR = 0x14f424,
     ZOOM_X = 0x209bcc,
     BLEND_TABLES = 0x20e230, // One for each color, or 0
+    PIXEL_ASPECT = 0x14a8cc, // Points to it
+    PICKED = 0x209c79,       // Object under the cursor
     CLOUD_DEPTH = 0x20c95c,  // Of a cloud of particles
     ZOOM_Y = 0x209bd0,
 };
+
+/* Parts of a camera and a lens */
+enum {
+    HEADING = 0xc,
+    PITCH = 0x16,
+    ROLL = 0x20,
+    LENS_CANVAS = 0x1c,
+    PICK = 0xa9, // Flag, column, row, a color, address of the pixel, result
+    PICK_RESULT = PICK + 0xc,
+    PICK_RESULT_SIZE = 5,
+    STEEPEST = 0x3c71, // For the edge of a view
+};
+
+/* The library makes the field of view narrower by this. Pixels are 1.2 times
+   as high as wide. */
+static const float lens_factor = 0x11999 / 65536.0f, pixel_aspect = 1.2f;
 
 typedef struct {
     uint32_t eax, ebx, ecx, edx, esi, edi, ebp, esp;
@@ -178,6 +199,12 @@ static int find_slot(const Capture *c, uint32_t view, int width)
     return slot;
 }
 
+static void read_matrix(Guest *g, float matrix[3][3])
+{
+    for (int i = 0; i < 9; i++)
+        matrix[i / 3][i % 3] = fix(data(g, VIEW_MATRIX + 4 * i));
+}
+
 static void begin(Guest *g)
 {
     Capture *c = &g->capture;
@@ -193,11 +220,11 @@ static void begin(Guest *g)
     s->width = get16(canvas + 8);
     s->height = get16(canvas + 10);
     s->row = get16(canvas + 12);
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 3; i++)
         s->position[i] = fix(data(g, VIEW_POSITION + 4 * i));
-        for (int j = 0; j < 3; j++)
-            s->matrix[i][j] = fix(data(g, VIEW_MATRIX + 12 * i + 4 * j));
-    }
+    read_matrix(g, s->matrix);
+    memcpy(s->camera, s->matrix, sizeof s->camera);
+    s->wide = c->head.state == HEAD_CAMERA;
     s->table_count = OTHER_TABLES;
     s->vertex_count = s->draw_count = 0;
     c->recording = true;
@@ -328,6 +355,7 @@ static SceneVertex *add_draw(Scene *s, SceneDraw draw)
     if (s->draw_count == SCENE_DRAWS || s->vertex_count + draw.count > SCENE_VERTICES)
         return NULL;
     draw.first = s->vertex_count;
+    draw.anchor = -1;
     s->vertex_count += draw.count;
     s->draws[s->draw_count++] = draw;
     return s->vertices + draw.first;
@@ -343,10 +371,15 @@ static SceneVertex read_point(const uint8_t *p, float width, float height)
    distance the order of drawing decides here, too. */
 static void flatten(Capture *c, SceneVertex *v, int count)
 {
+    Scene *s = current(c);
     if (!c->figure || count < 1)
         return;
-    if (c->figure_z <= 0)
+    if (c->figure_z <= 0) {
         c->figure_z = v[0].z;
+        c->figure_anchor = v - s->vertices;
+    }
+    if (c->figure_z > 0)
+        s->draws[s->draw_count - 1].anchor = c->figure_anchor;
     for (int i = 0; i < count && c->figure_z > 0; i++) {
         if (v[i].z <= 0)
             continue;
@@ -405,12 +438,28 @@ static float half_size(Guest *g, int axis)
     return (axis ? s->height : s->width) / 2.0f;
 }
 
+/* The same with the lens of the game. For a headset the pixels are larger, but
+   lines and dots shall not be. */
+static float fine_size(Guest *g, int axis)
+{
+    if (!current(&g->capture)->wide)
+        return half_size(g, axis);
+    float size = half_size(g, 0) * lens_factor * g->capture.head.tangent;
+    return axis ? size / pixel_aspect : size;
+}
+
+/* From pixels of the view to those above */
+static float finer(Guest *g)
+{
+    return fine_size(g, 0) / half_size(g, 0);
+}
+
 /* A strip between two points that faces the camera. The widths are in pixels
    of the game. */
 static void add_strip(Guest *g, SceneVertex a, SceneVertex b, float wa, float wb, int color,
                       int table)
 {
-    const float near = 0.05f, hx = half_size(g, 0), hy = half_size(g, 1);
+    const float near = 0.05f, hx = fine_size(g, 0), hy = fine_size(g, 1);
     if (a.z < near && b.z < near)
         return;
     SceneVertex *behind = a.z < near ? &a : b.z < near ? &b : NULL;
@@ -446,8 +495,8 @@ static void add_disc(Guest *g, SceneVertex p, float radius, int corners, SceneDr
     for (int i = 0; v && i < corners; i++) {
         float angle = (i + 0.5f) * 2 * SDL_PI_F / corners;
         v[i] = p;
-        v[i].x += SDL_cosf(angle) * radius / half_size(g, 0) * p.z;
-        v[i].y += SDL_sinf(angle) * radius / half_size(g, 1) * p.z;
+        v[i].x += SDL_cosf(angle) * radius / fine_size(g, 0) * p.z;
+        v[i].y += SDL_sinf(angle) * radius / fine_size(g, 1) * p.z;
     }
 }
 
@@ -493,7 +542,9 @@ static void add_flake(Guest *g, const Registers *r)
     int w = get16(image + 8), h = get16(image + 10);
     for (int i = 0; v && i < 4; i++) {
         int x = i == 1 || i == 2 ? w : 0, y = i >= 2 ? h : 0;
-        v[i] = from_pixel(g, (int32_t)r->edx + x, (int32_t)r->ebx + y, g->capture.depth[0]);
+        v[i] = from_pixel(g, r->edx, r->ebx, g->capture.depth[0]);
+        v[i].x += x / fine_size(g, 0) * v[i].z;
+        v[i].y -= y / fine_size(g, 1) * v[i].z;
         v[i].u = x;
         v[i].v = y;
     }
@@ -520,7 +571,7 @@ static void add_beam(Guest *g, const Registers *r, bool wide)
     SceneVertex b = from_world(s, r->ecx, get32(stack + 4), get32(stack + 8));
     float wa = 1, wb = 1;
     if (wide) {
-        float size = fix(stack + 12) * fix(data(g, ZOOM_X));
+        float size = fix(stack + 12) * fix(data(g, ZOOM_X)) * finer(g);
         wa = SDL_max(size / SDL_max(a.z, 0.05f), 1);
         wb = SDL_max(size / SDL_max(b.z, 0.05f), 1);
     }
@@ -740,14 +791,167 @@ static bool any_drawn(const Capture *c)
     return false;
 }
 
+/* Continue elsewhere, after an interrupt if there is one now */
+static void jump(Guest *g, uint32_t at)
+{
+    if (g->vector < 0)
+        g->vector = JUMP;
+    g->resume = IMAGE_DELTA + at;
+    uc_emu_stop(g->cpu);
+}
+
+/* As in Scene.matrix, but without the lens. A positive pitch looks down. */
+static void axes(uint16_t heading, uint16_t pitch, float out[3][3])
+{
+    const float turn = 2 * SDL_PI_F / 65536;
+    float sh = SDL_sinf(heading * turn), ch = SDL_cosf(heading * turn);
+    float sp = SDL_sinf(pitch * turn), cp = SDL_cosf(pitch * turn);
+    const float m[3][3] = {{ch, sh * sp, sh * cp}, {0, -cp, sp}, {-sh, ch * sp, ch * cp}};
+    memcpy(out, m, sizeof m);
+}
+
+/* The game marks the pixel under the cursor and watches which object changes
+   it. Find that pixel in the view of the head. */
+static bool move_pick(uint8_t *pick, const uint8_t *canvas, const uint8_t *old_camera,
+                      const uint8_t *old_lens, const uint8_t *camera, float tangent)
+{
+    float from[3][3], to[3][3], p[3] = {0};
+    float hx = get16(canvas + 8) / 2.0f, hy = get16(canvas + 10) / 2.0f;
+    const float view[3] = {
+        (get16(pick + 2) + 0.5f - hx) / hx / (fix(old_lens) * lens_factor),
+        (hy - get16(pick + 4) - 0.5f) / hy / (fix(old_lens + 4) * lens_factor), 1};
+    axes(get16(old_camera + HEADING), get16(old_camera + PITCH), from);
+    axes(get16(camera + HEADING), get16(camera + PITCH), to);
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++)
+            for (int k = 0; k < 3; k++)
+                p[k] += view[j] * from[i][j] * to[i][k];
+    if (p[2] <= 0)
+        return false;
+    int x = SDL_floorf(hx + p[0] / p[2] / tangent * hx);
+    int y = SDL_floorf(hy - p[1] / p[2] / tangent * hy);
+    if (x < 0 || y < 0 || x >= get16(canvas + 8) || y >= get16(canvas + 10))
+        return false;
+    put16(pick + 2, x);
+    put16(pick + 4, y);
+    put32(pick + 8, get32(canvas) + y * get16(canvas + 12) + x);
+    return true;
+}
+
+/* Only what turn_camera() changes. The game keeps more in a lens, such as the
+   memory for the view, which it allocates while it draws. */
+static void restore_camera(Guest *g)
+{
+    static const struct {
+        int start, size;
+    } parts[] = {{0, 0x10}, {0x18, 4}, {PICK, PICK_RESULT + PICK_RESULT_SIZE - PICK}};
+    Capture *c = &g->capture;
+    uint8_t *lens = guest_at(g, c->head.lens, sizeof c->head.old_lens);
+    uint8_t *aspect = guest_at(g, get32(data(g, PIXEL_ASPECT)), 4);
+    memcpy(guest_at(g, c->head.camera, sizeof c->head.old_camera), c->head.old_camera,
+           sizeof c->head.old_camera);
+    for (unsigned i = 0; i < SDL_arraysize(parts); i++)
+        memcpy(lens + parts[i].start, c->head.old_lens + parts[i].start, parts[i].size);
+    if (aspect)
+        put32(aspect, c->head.aspect);
+}
+
+/* With a headset, the game collects and draws what the head can see. */
+static void turn_camera(Guest *g)
+{
+    Capture *c = &g->capture;
+    Registers r = registers(g->cpu);
+    uint8_t *camera = guest_at(g, r.eax, sizeof c->head.old_camera);
+    uint8_t *lens = guest_at(g, r.edx, sizeof c->head.old_lens);
+    if (!camera || !lens)
+        return;
+    // An interrupt at this place comes back to it.
+    if (c->head.state == HEAD_CAMERA && c->head.camera == r.eax && c->head.lens == r.edx)
+        restore_camera(g);
+    c->head.state = OWN_CAMERA;
+    SDL_LockMutex(c->lock);
+    Look look = c->look;
+    SDL_UnlockMutex(c->lock);
+    const uint8_t *canvas = guest_at(g, get32(lens + LENS_CANVAS), 0x28);
+    if (!look.on || !canvas || g->video.width != 320 || get16(canvas + 8) < MAIN_WIDTH ||
+        SDL_GetAtomicInt(&c->original))
+        return;
+    c->head.state = HEAD_CAMERA;
+    c->head.camera = r.eax;
+    c->head.lens = r.edx;
+    c->head.tangent = look.tangent;
+    memcpy(c->head.old_camera, camera, sizeof c->head.old_camera);
+    memcpy(c->head.old_lens, lens, sizeof c->head.old_lens);
+    // As 6a830 fills it: zoom, zoom in pixels, half the size, half the angles
+    float zoom = 1 / (lens_factor * look.tangent);
+    int angle = SDL_atanf(1 / zoom) * 65536 / (2 * SDL_PI_F);
+    int steepest = SDL_max(STEEPEST - angle, 0);
+    for (int i = 0; i < 2; i++) {
+        put32(lens + 4 * i, zoom * 65536);
+        put32(lens + 8 + 4 * i, (int)(zoom * 65536) * (int)get32(lens + 0x10 + 4 * i));
+        put16(lens + 0x18 + 2 * i, angle);
+    }
+    put16(camera + HEADING, get16(camera + HEADING) + (int)(look.yaw * 65536));
+    put16(camera + PITCH, SDL_clamp((int)(look.pitch * -65536), -steepest, steepest));
+    put16(camera + ROLL, 0);
+    // The library has only one zoom and gets the other one from the pixels.
+    uint8_t *aspect = guest_at(g, get32(data(g, PIXEL_ASPECT)), 4);
+    if (aspect) {
+        c->head.aspect = get32(aspect);
+        put32(aspect, 65536 * get16(canvas + 8) / get16(canvas + 10));
+    }
+    uint8_t *pick = lens + PICK;
+    c->head.pick = get16(pick) && move_pick(pick, canvas, c->head.old_camera, c->head.old_lens,
+                                            camera, look.tangent);
+    if (!c->head.pick)
+        put16(pick, 0);
+}
+
+/* The scene is recorded. The interface needs the camera of the game again, with
+   all that it derives from it. So start again, and leave out the scene. */
+static void return_camera(Guest *g)
+{
+    Capture *c = &g->capture;
+    uint8_t *result = c->head.old_lens + PICK_RESULT;
+    if (c->head.pick)
+        memcpy(result, data(g, PICKED), PICK_RESULT_SIZE);
+    else
+        put16(result, 0);
+    restore_camera(g);
+    c->head.state = CAMERA_AGAIN;
+    uc_reg_write(g->cpu, UC_X86_REG_EAX, &c->head.camera);
+    jump(g, CAMERA_START);
+}
+
+static void skip_scene(Guest *g)
+{
+    Capture *c = &g->capture;
+    c->head.state = OWN_CAMERA;
+    read_matrix(g, c->work->scenes[0].camera);
+    uint32_t esp;
+    uc_reg_read(g->cpu, UC_X86_REG_ESP, &esp);
+    esp += 4; // The way back
+    uc_reg_write(g->cpu, UC_X86_REG_ESP, &esp);
+    jump(g, SCENE_DRAWN);
+}
+
 static void probe(uc_engine *cpu, uint64_t pc, uint32_t size, void *user)
 {
     Guest *g = user;
     Capture *c = &g->capture;
     (void)size;
     uint32_t at = pc - IMAGE_DELTA;
-    if (at == DRAW_SCENE)
+    if (at == DRAW_CAMERA)
+        turn_camera(g);
+    if (at == CAMERA_DRAWN && c->head.state == HEAD_CAMERA)
+        return_camera(g);
+    if (at == DRAW_SCENE) {
+        if (c->head.state == CAMERA_AGAIN) {
+            skip_scene(g);
+            return;
+        }
         begin(g);
+    }
     if (at == FRAME_SHOWN && any_drawn(c) && video_copy(&g->video, &c->work->picture)) {
         c->published = g->now;
         publish(g);
@@ -809,8 +1013,8 @@ static void probe(uc_engine *cpu, uint64_t pc, uint32_t size, void *user)
     case PARTICLE_DISC_2:
         // The game draws the smaller ones as dots.
         if ((int32_t)r.ebx >= 0x8000)
-            add_disc(g, from_pixel(g, r.eax, r.edx, c->depth[0]), (int32_t)r.ebx / 65536.0f, 16,
-                     particle(g, r.ecx));
+            add_disc(g, from_pixel(g, r.eax, r.edx, c->depth[0]),
+                     (int32_t)r.ebx / 65536.0f * finer(g), 16, particle(g, r.ecx));
         break;
     case PARTICLE_DOT:
         add_dot(g, from_pixel(g, r.eax, r.edx, c->depth[0]), particle(g, r.ebx));
@@ -861,7 +1065,9 @@ static void probe(uc_engine *cpu, uint64_t pc, uint32_t size, void *user)
 
 uc_err capture_hook(Guest *g)
 {
-    static const uint32_t places[] = {DRAW_SCENE,
+    static const uint32_t places[] = {DRAW_CAMERA,
+                                      CAMERA_DRAWN,
+                                      DRAW_SCENE,
                                       SCENE_DRAWN,
                                       FRAME_SHOWN,
                                       IMAGE_PLACE,
@@ -922,6 +1128,13 @@ Frame *capture_take(Capture *c, bool *fresh)
     c->fresh = false;
     SDL_UnlockMutex(c->lock);
     return c->front;
+}
+
+void capture_look(Capture *c, Look look)
+{
+    SDL_LockMutex(c->lock);
+    c->look = look;
+    SDL_UnlockMutex(c->lock);
 }
 
 bool capture_save_drawn(Capture *c, const char *path)
