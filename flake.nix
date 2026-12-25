@@ -7,6 +7,9 @@
 
   outputs = { self, nixpkgs, ... }:
     let
+      # SteamVR's OpenXR runtime needs these, see load_libraries() in src/vr.c.
+      vrLibraries = pkgs:
+        nixpkgs.lib.makeLibraryPath [ pkgs.libuuid pkgs.libglvnd pkgs.vulkan-loader ];
       forLinux = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ];
     in {
       devShells = forLinux (system:
@@ -14,6 +17,9 @@
         in {
           default = pkgs.mkShell {
             inputsFrom = [ self.packages.${system}.terranova ];
+            shellHook = ''
+              export LD_LIBRARY_PATH=${vrLibraries pkgs}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+            '';
             packages = [
               pkgs.gdb
               pkgs.imagemagick
@@ -57,6 +63,9 @@
             env.NIX_CFLAGS_COMPILE =
               "-DSOUNDFONT_PATH=\"${pkgs.soundfont-generaluser-gs}/share/soundfonts/GeneralUser-GS.sf2\"";
             enableParallelBuilding = true;
+            postFixup = ''
+              patchelf --add-rpath ${vrLibraries pkgs} "$out/bin/terranova"
+            '';
             meta.mainProgram = "terranova";
           };
           default = terranova;

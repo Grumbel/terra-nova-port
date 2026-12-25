@@ -8,6 +8,7 @@
 #define XR_USE_PLATFORM_EGL
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
+#include <dlfcn.h>
 
 enum { LEFT, RIGHT, HANDS, MAX_IMAGES = 8, SAMPLES = 4 };
 
@@ -36,6 +37,9 @@ typedef struct {
 static struct {
     Guest *guest;
     Gamepad *pad;
+    SDL_Window *window;
+    SDL_GLContext context;
+    void *native; // The same context behind SDL
     XrInstance instance;
     XrSystemId system;
     XrSession session;
@@ -64,6 +68,39 @@ static bool check(XrResult result, const char *what)
     return false;
 }
 
+/* The runtime of SteamVR needs these and finds them only by name, which fails
+   on NixOS. One that is already loaded will do, and the Nix package has them in
+   its RUNPATH. Elsewhere a failure is harmless. */
+static void load_libraries(void)
+{
+    static const char *const names[] = {"libuuid.so.1", "libGL.so.1", "libEGL.so.1",
+                                        "libvulkan.so.1"};
+    for (unsigned i = 0; i < SDL_arraysize(names); i++)
+        dlopen(names[i], RTLD_NOW | RTLD_GLOBAL);
+}
+
+/* The runtime shares our OpenGL context. That of SteamVR takes an old error for
+   one of its own, and drops pictures. */
+static void clear_errors(void)
+{
+    for (int i = 0; i < 64 && glGetError(); i++)
+        ;
+}
+
+static void *native_context(void)
+{
+    return vr.egl ? (void *)eglGetCurrentContext() : (void *)glXGetCurrentContext();
+}
+
+/* It may also leave another context current, which SDL would not notice. */
+static void keep_context(void)
+{
+    if (native_context() == vr.native)
+        return;
+    SDL_GL_MakeCurrent(vr.window, NULL);
+    SDL_GL_MakeCurrent(vr.window, vr.context);
+}
+
 static bool open_instance(void)
 {
     static XrExtensionProperties known[128];
@@ -71,15 +108,13 @@ static bool open_instance(void)
     for (unsigned i = 0; i < SDL_arraysize(known); i++)
         known[i].type = XR_TYPE_EXTENSION_PROPERTIES;
     if (!check(xrEnumerateInstanceExtensionProperties(NULL, SDL_arraysize(known), &count, known),
-               "No runtime"))
+               "No runtime. Start SteamVR, Monado or WiVRn first"))
         return false;
     bool opengl = false, egl = false;
     for (uint32_t i = 0; i < count; i++) {
         opengl |= !strcmp(known[i].extensionName, XR_KHR_OPENGL_ENABLE_EXTENSION_NAME);
         egl |= !strcmp(known[i].extensionName, XR_MNDX_EGL_ENABLE_EXTENSION_NAME);
     }
-    // SDL uses GLX or EGL, depending on the driver for the window.
-    vr.egl = SDL_EGL_GetCurrentDisplay() != NULL;
     if (!opengl || (vr.egl && !egl)) {
         fprintf(stderr, "OpenXR: the runtime has no support for OpenGL%s\n",
                 opengl ? " with EGL. Try SDL_VIDEO_DRIVER=x11" : "");
@@ -92,8 +127,10 @@ static bool open_instance(void)
                                                      .apiVersion = XR_API_VERSION_1_0},
                                  .enabledExtensionCount = vr.egl ? 2 : 1,
                                  .enabledExtensionNames = names};
-    if (!check(xrCreateInstance(&info, &vr.instance), "No connection to the runtime"))
+    if (!check(xrCreateInstance(&info, &vr.instance), "No connection to the runtime")) {
+        fputs("SteamVR writes the reason to logs/xrclient_terranova.txt of Steam.\n", stderr);
         return false;
+    }
     XrSystemGetInfo system = {.type = XR_TYPE_SYSTEM_GET_INFO,
                               .formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY};
     return check(xrGetSystem(vr.instance, &system, &vr.system), "No headset");
@@ -103,7 +140,10 @@ static bool create_session(const void *binding)
 {
     XrSessionCreateInfo info = {
         .type = XR_TYPE_SESSION_CREATE_INFO, .next = binding, .systemId = vr.system};
-    return check(xrCreateSession(vr.instance, &info, &vr.session), "No session");
+    clear_errors();
+    bool ok = check(xrCreateSession(vr.instance, &info, &vr.session), "No session");
+    keep_context();
+    return ok;
 }
 
 static bool open_session(void)
@@ -378,6 +418,12 @@ bool vr_open(Guest *guest, Gamepad *pad)
     vr.guest = guest;
     vr.pad = pad;
     vr.point[0] = vr.point[1] = -1;
+    vr.window = SDL_GL_GetCurrentWindow();
+    vr.context = SDL_GL_GetCurrentContext();
+    // SDL uses GLX or EGL, depending on the driver for the window.
+    vr.egl = SDL_EGL_GetCurrentDisplay() != NULL;
+    vr.native = native_context();
+    load_libraries();
     vr.active =
         open_instance() && open_session() && open_room() && open_surfaces() && open_actions();
     if (!vr.active)
@@ -434,8 +480,10 @@ void vr_close(void)
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     close_surface(&vr.surfaces[LEFT]);
     close_surface(&vr.surfaces[RIGHT]);
-    if (vr.instance)
+    if (vr.instance) {
         xrDestroyInstance(vr.instance); // With all that belongs to it
+        keep_context();
+    }
     memset(&vr, 0, sizeof vr);
 }
 
@@ -649,7 +697,9 @@ static bool draw_eyes(XrTime time, XrCompositionLayerProjectionView layers[2])
 bool vr_frame(void)
 {
     vr.drawn = false;
+    clear_errors();
     read_events();
+    keep_context();
     if (!vr.active) {
         vr_close();
         return false;
@@ -667,6 +717,7 @@ bool vr_frame(void)
         vr_close();
         return false;
     }
+    keep_context();
     vr.time = state.predictedDisplayTime;
     XrCompositionLayerProjectionView views[2];
     XrCompositionLayerProjection layer = {.type = XR_TYPE_COMPOSITION_LAYER_PROJECTION,
@@ -676,12 +727,15 @@ bool vr_frame(void)
     const XrCompositionLayerBaseHeader *layers[] = {(const XrCompositionLayerBaseHeader *)&layer};
     vr.drawn = state.shouldRender && draw_eyes(vr.time, views);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    clear_errors();
     XrFrameEndInfo end = {.type = XR_TYPE_FRAME_END_INFO,
                           .displayTime = vr.time,
                           .environmentBlendMode = vr.blend,
                           .layerCount = vr.drawn ? 1 : 0,
                           .layers = layers};
-    if (!check(xrEndFrame(vr.session, &end), "Lost")) {
+    bool ended = check(xrEndFrame(vr.session, &end), "Lost");
+    keep_context();
+    if (!ended) {
         vr_close();
         return false;
     }

@@ -140,6 +140,13 @@ game. Any camera can draw the scene, so the headset has its own frame rate.
 - A cell counts as 0.75 m, as the eyes are 3.7 cells above the ground.
 - Between two frames of the game, the suit moves on evenly.
 
+SteamVR's runtime finds `libuuid`, `libGL`, `libEGL` and `libvulkan` only by
+name, which fails on NixOS. `vr.c` loads them first, from the RUNPATH that
+`flake.nix` gives the package, or from `LD_LIBRARY_PATH` in the development
+shell. The runtime also takes an old OpenGL error for its own, so none is left
+when it is called. It writes its reasons to `logs/xrclient_terranova.txt` of
+Steam. While the headset is in standby, it asks for no pictures.
+
 `look YAW PITCH` in a script records for a head without a headset. A `shot` then
 shows the view of the game as always.
 
