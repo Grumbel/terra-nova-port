@@ -41,7 +41,9 @@ color:
     color = palette[haze[line by distance][light[line by shade][texel]]]
 
 - Light, chunk 35: line 2 × shade. In memory (`207228`) the lines are in the
-  opposite order, and the last one is the brightest.
+  opposite order, and the last one is the brightest. Along a line of the
+  screen, `7819c` fades from the light of the previous cell (`14793c`) to that
+  of the next. OpenGL fades between the centers of cells.
 - Haze, chunk 96: by the distance to the camera, not by depth.
 
 | Cells | 28 | 36 | 44 | 60 | 84 | 100 | 140 | 200 | 240 |
@@ -121,6 +123,7 @@ with nearly the same colors.
 ## Differences and gaps
 
 - Hills are visible further away than in the game.
+- Lakes can stay blue in the distance, where the game has them teal.
 - Lit polygons of models are drawn without their light, so that some white
   ones are too bright.
 - Craters, which the game puts over tiles with bit 6 set (`78128`), are missing.
