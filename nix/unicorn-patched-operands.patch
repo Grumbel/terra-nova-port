@@ -1,0 +1,250 @@
+Terra Nova patches 32-bit operands in the inner loops of its renderer, up to
+a million times per second. Let the host name them. The translated code loads
+them from memory, and writing one no longer discards the code.
+
+--- a/include/uc_priv.h
++++ b/include/uc_priv.h
+@@ -270,6 +270,10 @@
+ typedef struct TCGContext TCGContext;
+ 
+ struct uc_struct {
++    // Operands that the guest patches: 1 marked, 2 loaded from memory
++    uint8_t *operands;
++    uint64_t operands_base, operands_size;
++
+     uc_arch arch;
+     uc_mode mode;
+     uc_err errnum; // qemu/cpu-exec.c
+--- a/include/unicorn/unicorn.h
++++ b/include/unicorn/unicorn.h
+@@ -778,6 +778,17 @@
+ uc_err uc_ctl(uc_engine *uc, uc_control_type control, ...);
+ 
+ /*
++ Name 32-bit operands of x86 code that the guest patches while it runs. Code
++ loads them from memory, so that a new value needs no new translation.
++
++ @operands: a byte for each address from @base on, 1 where an operand starts.
++   The engine keeps the pointer and changes the bytes. NULL ends this.
++*/
++UNICORN_EXPORT
++void uc_x86_patched_operands(uc_engine *uc, uint8_t *operands, uint64_t base,
++                             uint64_t size);
++
++/*
+  Report the last error number when some API function fails.
+  Like glibc's errno, uc_errno might not retain its old value once accessed.
+ 
+--- a/qemu/accel/tcg/cputlb.c
++++ b/qemu/accel/tcg/cputlb.c
+@@ -2194,9 +2194,18 @@
+     /* A write next to code, without hooks or snapshots: the entry says that
+        the page is writable RAM. The bitmap of code has words of 64 bytes. */
+     if ((tlb_addr & ~TARGET_PAGE_MASK) == TLB_NOTDIRTY && !uc->snapshot_level &&
+-        (addr & 63) + size <= 64 &&
++        (addr & ~TARGET_PAGE_MASK) + size <= TARGET_PAGE_SIZE &&
+         !uc_mem_hook_installed(uc, entry->paddr | (addr & ~TARGET_PAGE_MASK))) {
++        /* The translated code loads this operand from memory. */
++        if (size == 4 && addr - uc->operands_base < uc->operands_size &&
++            uc->operands[addr - uc->operands_base] == 2) {
++            store_memop((void *)((uintptr_t)addr + entry->addend), val, op);
++            return;
++        }
+         ram_addr_t ram_addr = addr + env_tlb(env)->d[mmu_idx].iotlb[index].addr;
++        if (tb_page_has_code(uc, ram_addr) && (addr & 63) + size > 64) {
++            goto slow;
++        }
+         if (tb_page_has_code(uc, ram_addr)) {
+             struct page_collection *pages
+                 = page_collection_lock(uc, ram_addr, ram_addr + size);
+@@ -2208,6 +2217,7 @@
+         store_memop((void *)((uintptr_t)addr + entry->addend), val, op);
+         return;
+     }
++slow:
+ #endif
+ 
+     // Load the latest memory mapping.
+--- a/qemu/target/i386/translate.c
++++ b/qemu/target/i386/translate.c
+@@ -2189,6 +2189,29 @@
+ }
+ #endif
+ 
++/* Unicorn: claim a 32-bit operand that the guest patches while it runs. The
++   caller loads it from memory instead of translating its present value. */
++static target_ulong patched_operand(DisasContext *s, target_ulong at)
++{
++    struct uc_struct *uc = s->uc;
++
++    if (CODE64(s) || s->cs_base || at - uc->operands_base >= uc->operands_size ||
++        !uc->operands[at - uc->operands_base]) {
++        return 0;
++    }
++    uc->operands[at - uc->operands_base] = 2;
++    return at;
++}
++
++static void gen_load_operand(DisasContext *s, TCGv out, target_ulong at)
++{
++    TCGContext *tcg_ctx = s->uc->tcg_ctx;
++    TCGv address = tcg_const_tl(tcg_ctx, at);
++
++    gen_op_ld_v(s, MO_32, out, address);
++    tcg_temp_free(tcg_ctx, address);
++}
++
+ /* Decompose an address.  */
+ 
+ typedef struct AddressParts {
+@@ -2197,6 +2220,7 @@
+     int index;
+     int scale;
+     target_long disp;
++    target_ulong operand;
+ } AddressParts;
+ 
+ static AddressParts gen_lea_modrm_0(CPUX86State *env, DisasContext *s,
+@@ -2204,6 +2228,7 @@
+ {
+     int def_seg, base, index, scale, mod, rm;
+     target_long disp;
++    target_ulong operand = 0;
+     bool havesib;
+ 
+     def_seg = R_DS;
+@@ -2240,6 +2265,7 @@
+         case 0:
+             if ((base & 7) == 5) {
+                 base = -1;
++                operand = patched_operand(s, s->pc);
+                 disp = (int32_t)x86_ldl_code(env, s);
+                 if (CODE64(s) && !havesib) {
+                     base = -2;
+@@ -2252,9 +2278,13 @@
+             break;
+         default:
+         case 2:
++            operand = patched_operand(s, s->pc);
+             disp = (int32_t)x86_ldl_code(env, s);
+             break;
+         }
++        if (operand) {
++            disp = 0;
++        }
+ 
+         /* For correct popl handling with esp.  */
+         if (base == R_ESP && s->popl_esp_hack) {
+@@ -2319,7 +2349,7 @@
+     }
+ 
+  done:
+-    return (AddressParts){ def_seg, base, index, scale, disp };
++    return (AddressParts){ def_seg, base, index, scale, disp, operand };
+ }
+ 
+ /* Compute the address, with a minimum number of TCG ops.  */
+@@ -2342,6 +2372,18 @@
+     } else if (a.base >= 0) {
+         ea = tcg_ctx->cpu_regs[a.base];
+     }
++    if (a.operand) {
++        TCGv value = tcg_temp_new(tcg_ctx);
++
++        gen_load_operand(s, value, a.operand);
++        if (ea) {
++            tcg_gen_add_tl(tcg_ctx, s->A0, ea, value);
++        } else {
++            tcg_gen_mov_tl(tcg_ctx, s->A0, value);
++        }
++        tcg_temp_free(tcg_ctx, value);
++        ea = s->A0;
++    }
+     if (!ea) {
+         tcg_gen_movi_tl(tcg_ctx, s->A0, a.disp);
+         ea = s->A0;
+@@ -2443,6 +2485,20 @@
+     return ret;
+ }
+ 
++/* Unicorn: load an immediate operand into a register. */
++static void gen_immediate(CPUX86State *env, DisasContext *s, MemOp ot, TCGv out)
++{
++    TCGContext *tcg_ctx = s->uc->tcg_ctx;
++    target_ulong operand = ot == MO_32 ? patched_operand(s, s->pc) : 0;
++    int val = insn_get(env, s, ot);
++
++    if (operand) {
++        gen_load_operand(s, out, operand);
++    } else {
++        tcg_gen_movi_tl(tcg_ctx, out, val);
++    }
++}
++
+ static inline int insn_const_size(MemOp ot)
+ {
+     if (ot <= MO_32) {
+@@ -5097,7 +5153,7 @@
+     case 0x3c:
+     case 0x3d:
+         {
+-            int op, f, val;
++            int op, f;
+             op = (b >> 3) & 7;
+             f = (b >> 1) & 3;
+ 
+@@ -5141,8 +5197,7 @@
+                 gen_op(s, op, ot, reg);
+                 break;
+             case 2: /* OP A, Iv */
+-                val = insn_get(env, s, ot);
+-                tcg_gen_movi_tl(tcg_ctx, s->T1, val);
++                gen_immediate(env, s, ot, s->T1);
+                 gen_op(s, op, ot, OR_EAX);
+                 break;
+             }
+@@ -5182,13 +5237,13 @@
+             case 0x80:
+             case 0x81:
+             case 0x82:
+-                val = insn_get(env, s, ot);
++                gen_immediate(env, s, ot, s->T1);
+                 break;
+             case 0x83:
+                 val = (int8_t)insn_get(env, s, MO_8);
++                tcg_gen_movi_tl(tcg_ctx, s->T1, val);
+                 break;
+             }
+-            tcg_gen_movi_tl(tcg_ctx, s->T1, val);
+             gen_op(s, op, ot, opreg);
+         }
+         break;
+@@ -6160,9 +6215,8 @@
+ #endif
+         {
+             ot = dflag;
+-            val = insn_get(env, s, ot);
++            gen_immediate(env, s, ot, s->T0);
+             reg = (b & 7) | REX_B(s);
+-            tcg_gen_movi_tl(tcg_ctx, s->T0, val);
+             gen_op_mov_reg_v(s, ot, reg, s->T0);
+         }
+         break;
+--- a/uc.c
++++ b/uc.c
+@@ -2620,6 +2620,15 @@
+ }
+ 
+ UNICORN_EXPORT
++void uc_x86_patched_operands(uc_engine *uc, uint8_t *operands, uint64_t base,
++                             uint64_t size)
++{
++    uc->operands = operands;
++    uc->operands_base = base;
++    uc->operands_size = operands ? size : 0;
++}
++
++UNICORN_EXPORT
+ uc_err uc_ctl(uc_engine *uc, uc_control_type control, ...)
+ {
+     int rw, type;

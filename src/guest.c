@@ -417,6 +417,18 @@ static void enter_interrupt(Guest *g)
     uc_reg_write_batch(g->cpu, ids, values, 2);
 }
 
+/* The drawing routines patch operands in their own code. In the file, most of
+   them have a placeholder. */
+static void find_operands(Guest *g)
+{
+    static const uint32_t marks[] = {0xdeadbeef, 0xbabebeac};
+    for (uint32_t i = 0; i + 4 <= IMAGE_SIZE; i++) {
+        uint32_t value = get32(g->mem + IMAGE_DELTA + i);
+        g->operands[i] = value == marks[0] || value == marks[1];
+    }
+    uc_x86_patched_operands(g->cpu, g->operands, IMAGE_DELTA, IMAGE_SIZE);
+}
+
 static uc_err open_cpu(Guest *g, const Program *p, uint16_t psp)
 {
     uc_hook hook;
@@ -435,6 +447,7 @@ static uc_err open_cpu(Guest *g, const Program *p, uint16_t psp)
                          UINT32_MAX)) ||
         (e = uc_hook_add(g->cpu, &hook, UC_HOOK_BLOCK, block, g, 1, 0)))
         return e;
+    find_operands(g);
     const uc_x86_mmr gdt = {.base = GDT, .limit = SELECTORS * 8 - 1};
     if ((e = uc_reg_write(g->cpu, UC_X86_REG_GDTR, &gdt)))
         return e;
@@ -564,7 +577,8 @@ bool guest_init(Guest *g)
 {
     g->mem = SDL_aligned_alloc(PAGE, RAM_SIZE);
     g->lock = SDL_CreateMutex();
-    if (!g->mem || !g->lock || !video_init(&g->video))
+    g->operands = SDL_calloc(IMAGE_SIZE, 1);
+    if (!g->mem || !g->operands || !g->lock || !video_init(&g->video))
         return false;
     memset(g->mem, 0, RAM_SIZE);
     g->dos.cd = &g->cd;
@@ -583,5 +597,6 @@ void guest_destroy(Guest *g)
     video_destroy(&g->video);
     dos_close_all(&g->dos);
     SDL_DestroyMutex(g->lock);
+    SDL_free(g->operands);
     SDL_aligned_free(g->mem);
 }

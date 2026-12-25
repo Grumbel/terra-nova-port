@@ -21,6 +21,7 @@ enum {
     MOUSE_STUB = STUBS + 64,
     MOUSE_CALL = STUBS + 0x200, // Arguments for the stub
     IMAGE_DELTA = 0x1000000,
+    IMAGE_SIZE = 0x140000, // Up to the data
     HEAP = 0x2000000,
     HEAP_SIZE = RAM_SIZE - HEAP,
     FRAMEBUFFER = 0x8000000, // Linear, outside of the RAM
@@ -70,6 +71,7 @@ typedef struct Guest {
     Video video;
     Sound sound;
     bool trace;
+    uint8_t *operands; // For each byte of the program, 1 where one starts
     uint32_t speed; // Nanoseconds per 256 bytes of code
     bool virtual_clock;
     uint64_t wall_start, guest_start;
