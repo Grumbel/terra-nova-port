@@ -178,6 +178,9 @@ void dos_close_all(Dos *dos)
 {
     for (int i = 0; i < DOS_FILES; i++)
         close_file(&dos->files[i]);
+    SDL_free(dos->matches);
+    dos->matches = NULL;
+    dos->match_count = dos->match_next = 0;
 }
 
 uint8_t *dos_load(Dos *dos, const char *path, size_t *size)
@@ -389,27 +392,34 @@ static bool matches(const char *pattern, const char *name)
     return !*name;
 }
 
-/* Entry number n of a directory: the CD, then saves, then the installation. */
-static bool list_entry(const Dos *dos, int drive, const char *directory, unsigned n, char name[16],
-                       uint32_t *size, bool *is_dir)
+static bool add_match(Dos *dos, const char *name, uint32_t size, bool directory)
+{
+    DosMatch *more = SDL_realloc(dos->matches, (dos->match_count + 1) * sizeof *more);
+    if (!more)
+        return false;
+    dos->matches = more;
+    DosMatch *m = &more[dos->match_count++];
+    snprintf(m->name, sizeof m->name, "%s", name);
+    m->size = size;
+    m->directory = directory;
+    return true;
+}
+
+/* Collect the files of a directory: the CD, or saves and then the installation. */
+static void list_matches(Dos *dos, int drive, const char *directory, const char *pattern,
+                         bool directories)
 {
     size_t length = strlen(directory);
-    if (drive == 3) {
-        for (size_t i = 0; i < dos->cd->count; i++) {
-            const CdFile *f = &dos->cd->files[i];
-            if (strncasecmp(f->path, directory, length) || (length && f->path[length] != '/'))
-                continue;
-            const char *rest = f->path + length + (length != 0);
-            if (strchr(rest, '/') || n--)
-                continue;
-            snprintf(name, 16, "%s", rest);
-            *size = f->size;
-            *is_dir = f->directory;
-            return true;
-        }
-        return false;
+    dos->match_count = dos->match_next = 0;
+    for (size_t i = 0; drive == 3 && i < dos->cd->count; i++) {
+        const CdFile *f = &dos->cd->files[i];
+        if (strncasecmp(f->path, directory, length) || (length && f->path[length] != '/'))
+            continue;
+        const char *rest = f->path + length + (length != 0);
+        if (!strchr(rest, '/') && (directories || !f->directory) && matches(pattern, rest))
+            add_match(dos, rest, f->size, f->directory);
     }
-    for (int pass = 0; pass < 2; pass++) {
+    for (int pass = 0; drive == 2 && pass < 2; pass++) {
         char host[2048], file[2600];
         if (!find_host(pass ? dos->root : dos->saves, directory, host, sizeof host))
             continue;
@@ -417,24 +427,17 @@ static bool list_entry(const Dos *dos, int drive, const char *directory, unsigne
         for (struct dirent *e; dir && (e = readdir(dir));) {
             struct stat info;
             char relative[400], other[2048];
-            if (e->d_name[0] == '.' || strlen(e->d_name) > 12)
+            if (e->d_name[0] == '.' || strlen(e->d_name) > 12 || !matches(pattern, e->d_name))
                 continue;
             snprintf(relative, sizeof relative, "%s%s%s", directory, length ? "/" : "", e->d_name);
-            if (pass && find_host(dos->saves, relative, other, sizeof other))
-                continue;
             snprintf(file, sizeof file, "%s/%s", host, e->d_name);
-            if (stat(file, &info) || n--)
-                continue;
-            snprintf(name, 16, "%s", e->d_name);
-            *size = info.st_size;
-            *is_dir = S_ISDIR(info.st_mode);
-            closedir(dir);
-            return true;
+            if ((!pass || !find_host(dos->saves, relative, other, sizeof other)) &&
+                !stat(file, &info) && (directories || !S_ISDIR(info.st_mode)))
+                add_match(dos, e->d_name, info.st_size, S_ISDIR(info.st_mode));
         }
         if (dir)
             closedir(dir);
     }
-    return false;
 }
 
 static void find_file(Guest *g, Regs *r, bool first)
@@ -454,27 +457,19 @@ static void find_file(Guest *g, Regs *r, bool first)
             return;
         }
         char *slash = strrchr(path, '/');
-        snprintf(dos->pattern, sizeof dos->pattern, "%s", slash ? slash + 1 : path);
-        *(slash ? slash : path) = 0;
-        strcpy(dos->search, path);
-        dos->search_drive = drive;
-        dos->search_mask = r->ecx;
-        dos->search_next = 0;
+        const char *pattern = slash ? slash + 1 : path, *directory = slash ? path : "";
+        if (slash)
+            *slash = 0;
+        list_matches(dos, drive, directory, pattern, r->ecx & 0x10);
     }
-    char name[16];
-    uint32_t size;
-    bool directory;
-    while (list_entry(dos, dos->search_drive, dos->search, dos->search_next, name, &size,
-                      &directory)) {
-        dos->search_next++;
-        if ((directory && !(dos->search_mask & 0x10)) || !matches(dos->pattern, name))
-            continue;
-        dta[21] = directory ? 0x10 : 0x20;
+    if (dos->match_next < dos->match_count) {
+        const DosMatch *m = &dos->matches[dos->match_next++];
+        dta[21] = m->directory ? 0x10 : 0x20;
         put16(dta + 22, 0);
         put16(dta + 24, 0x2041);
-        put32(dta + 26, size);
+        put32(dta + 26, m->size);
         for (int i = 0; i < 13; i++)
-            dta[30 + i] = i < (int)strlen(name) ? toupper((unsigned char)name[i]) : 0;
+            dta[30 + i] = i < (int)strlen(m->name) ? toupper((unsigned char)m->name[i]) : 0;
         set_carry(r, false);
         return;
     }

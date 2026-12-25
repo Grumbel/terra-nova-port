@@ -14,7 +14,7 @@ typedef struct {
     float aim_x, aim_y; // Where the cursor was before
     int16_t axes[SDL_GAMEPAD_AXIS_COUNT];
     uint16_t pressed[SDL_GAMEPAD_BUTTON_COUNT + 2]; // What each one holds down, triggers last
-    bool held[5];                                   // Keys for the sticks
+    bool held[7];                                   // Keys for the sticks
     uint64_t updated;
 } Gamepad;
 

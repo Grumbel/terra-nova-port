@@ -45,8 +45,9 @@ static const uint16_t menu[COUNT] = {
 };
 
 /* Order of Gamepad.held */
-enum { STEP_LEFT, STEP_RIGHT, LOOK_UP, LOOK_DOWN, RUN };
-static const SDL_Scancode stick_keys[] = {KEY(Z), KEY(C), KEY(R), KEY(V), KEY(LSHIFT)};
+enum { STEP_LEFT, STEP_RIGHT, FORWARD, BACK, LOOK_UP, LOOK_DOWN, RUN };
+static const SDL_Scancode stick_keys[] = {KEY(Z), KEY(C), KEY(W),     KEY(X),
+                                          KEY(R), KEY(V), KEY(LSHIFT)};
 
 static void key(Gamepad *p, SDL_Scancode code, bool down)
 {
@@ -214,12 +215,18 @@ void gamepad_update(Gamepad *p)
             rx = ry = 0;
         }
         // The square gives fine control near the middle.
-        guest_joystick(g, rx * SDL_fabsf(rx), ly);
+        // Shift only changes the keys for walking, and has to come first.
+        if (p->run != p->held[RUN])
+            for (int i = STEP_LEFT; i <= BACK; i++)
+                hold(p, i, false);
+        hold(p, RUN, p->run);
+        direction(p, FORWARD, p->run ? -ly : 0);
+        direction(p, BACK, p->run ? ly : 0);
+        guest_joystick(g, rx * SDL_fabsf(rx), p->run ? 0 : ly);
         direction(p, STEP_LEFT, -lx);
         direction(p, STEP_RIGHT, lx);
         direction(p, LOOK_UP, -ry);
         direction(p, LOOK_DOWN, ry);
-        hold(p, RUN, p->run);
     } else {
         x = SDL_clamp(lx + rx, -1.f, 1.f);
         y = SDL_clamp(ly + ry, -1.f, 1.f);

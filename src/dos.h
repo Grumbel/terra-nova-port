@@ -18,6 +18,12 @@ typedef struct {
     uint32_t position;
 } DosFile;
 
+typedef struct {
+    char name[13];
+    uint32_t size;
+    bool directory;
+} DosMatch;
+
 /* Drive C is the installation with changes kept in a separate directory.
    Drive D is the CD. */
 typedef struct {
@@ -28,9 +34,8 @@ typedef struct {
     int drive;      // 2 for C and 3 for D
     uint32_t dta;   // Linear address
     /* The search for files in progress */
-    char search[128], pattern[128];
-    int search_drive;
-    unsigned search_mask, search_next;
+    DosMatch *matches;
+    size_t match_count, match_next;
 } Dos;
 
 /* Replace a file on drive C. The original stays as it is. */
