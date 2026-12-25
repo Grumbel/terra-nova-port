@@ -49,7 +49,7 @@ In menus both sticks move the cursor. A clicks, X is the right mouse button,
 Y is Enter, B is Escape and skips videos, and Start opens and closes the
 options.
 
-The keyboard works as on the reference card of the game.
+`docs/keys.md` lists the keyboard.
 
 ## Limits
 
