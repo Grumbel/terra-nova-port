@@ -1,0 +1,136 @@
+/* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
+#pragma once
+#include "cd.h"
+#include "dos.h"
+#include "regs.h"
+#include "sound.h"
+#include "video.h"
+#include <SDL3/SDL.h>
+#include <unicorn/unicorn.h>
+
+/* The program is linked at 64 KiB. It moves up by IMAGE_DELTA, which leaves
+   the first megabyte to DOS and the video memory. */
+enum {
+    RAM_SIZE = 0x4000000,
+    DOS_START = 0x1000, // Paragraphs
+    DOS_END = 0x9f00,
+    WINDOW = 0xa0000, // Shows a bank of the video memory
+    WINDOW_SIZE = 0x10000,
+    GDT = 0xf0000,
+    STUBS = 0xf8000,
+    MOUSE_STUB = STUBS + 64,
+    MOUSE_CALL = STUBS + 0x200, // Arguments for the stub
+    IMAGE_DELTA = 0x1000000,
+    HEAP = 0x2000000,
+    HEAP_SIZE = RAM_SIZE - HEAP,
+    FRAMEBUFFER = 0x8000000, // Linear, outside of the RAM
+    SELECTORS = 256,
+    PAGE = 4096,
+};
+
+typedef struct {
+    uint32_t base, limit;
+    uint16_t rights;
+    bool used;
+} Selector;
+
+typedef struct {
+    uint16_t start, size; // Paragraphs
+    uint16_t selector;
+} DosBlock;
+
+typedef struct {
+    uint32_t start, size;
+} HeapBlock;
+
+typedef struct {
+    uint64_t start, due; // Guest time
+    uint32_t count;
+    uint16_t latch;
+    uint8_t low;
+    bool high_write, high_read, latched;
+} Pit;
+
+typedef struct {
+    int x, y;                       // In the range below
+    int min_x, max_x, min_y, max_y; // Set by the game
+    float dx, dy;                   // Movement not yet reported, in mickeys
+    unsigned buttons;
+    unsigned pressed[3], released[3];
+    uint16_t selector; // The game's function for events, or zero
+    uint32_t offset;
+    unsigned mask, events;
+} Mouse;
+
+typedef struct Guest {
+    uc_engine *cpu;
+    uint8_t *mem;
+    Dos dos;
+    Cd cd;
+    Video video;
+    Sound sound;
+    bool trace;
+    uint32_t speed; // Nanoseconds per 256 bytes of code
+    bool virtual_clock;
+    uint64_t wall_start, guest_start;
+
+    /* The guest has its own clock in nanoseconds. It advances with the code
+       that runs. Once per frame it waits for the wall clock, unless the run
+       is virtual. */
+    uint64_t now, next_event, next_frame;
+    uint32_t resume;
+    unsigned status_reads;
+    uint8_t scan, masks[2];
+    Pit pit;
+    unsigned irqs; // Requested
+    int vector;    // To enter, or -1
+    struct {
+        uint16_t selector;
+        uint32_t offset;
+    } vectors[256];
+    Selector selectors[SELECTORS];
+    DosBlock blocks[64];
+    HeapBlock heap[256];
+    unsigned heap_count;
+    bool done, failed;
+    int result;
+
+    SDL_Mutex *lock;
+    uint8_t keys[128]; // Scan codes for port 60h
+    unsigned key_read, key_write;
+    Mouse mouse;
+    SDL_AtomicInt quit;
+
+    /* Called once per frame on the thread of the guest. */
+    void (*frame)(struct Guest *guest, void *user);
+    void *frame_user;
+} Guest;
+
+bool guest_init(Guest *g);
+void guest_destroy(Guest *g);
+/* Run a program from drive C and return its exit code, or -1. */
+int guest_run(Guest *g, const char *path, const char *arguments);
+/* Thread-safe. A code above 255 has the prefix E0. */
+void guest_key(Guest *g, unsigned scan, bool down);
+void guest_mouse_move(Guest *g, float dx, float dy);
+void guest_mouse_button(Guest *g, unsigned button, bool down);
+void guest_quit(Guest *g);
+void guest_stop(Guest *g, int result);
+/* Host address of size bytes at a guest address, or a null pointer. */
+uint8_t *guest_at(Guest *g, uint32_t at, uint32_t size);
+uint8_t *guest_pointer(Guest *g, const Regs *r, uint16_t segment, uint32_t offset, uint32_t size);
+bool guest_interrupt(Guest *g, unsigned num, Regs *r);
+
+/* dpmi.c */
+void dpmi_init(Guest *g);
+bool dpmi_int(Guest *g, Regs *r);
+uint32_t dpmi_base(const Guest *g, uint16_t selector);
+uint16_t dpmi_selector(Guest *g, uint32_t base, uint32_t limit);
+uint16_t dos_allocate(Guest *g, uint16_t paragraphs, uint16_t *largest);
+bool dos_release(Guest *g, uint16_t segment);
+/* Returns the largest possible size. The block changes only if it fits. */
+uint16_t dos_resize(Guest *g, uint16_t segment, uint16_t paragraphs);
+/* mouse.c */
+bool mouse_int(Guest *g, Regs *r);
+/* Prepare a call of the game's function. Returns false if nothing happened. */
+bool mouse_event(Guest *g);
