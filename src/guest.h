@@ -1,5 +1,6 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
 #pragma once
+#include "capture.h"
 #include "cd.h"
 #include "dos.h"
 #include "regs.h"
@@ -82,6 +83,7 @@ typedef struct Guest {
     Dos dos;
     Cd cd;
     Video video;
+    Capture capture;
     Sound sound;
     bool trace;
     uint8_t *operands; // For each byte of the program, 1 where one starts

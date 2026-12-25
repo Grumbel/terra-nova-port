@@ -24,17 +24,15 @@ static const Mode *find_mode(unsigned number)
 bool video_init(Video *v)
 {
     v->memory = SDL_aligned_alloc(4096, VIDEO_MEMORY);
-    v->lock = SDL_CreateMutex();
     v->mode = 3;
     if (v->memory)
         memset(v->memory, 0, VIDEO_MEMORY);
-    return v->memory && v->lock;
+    return v->memory;
 }
 
 void video_destroy(Video *v)
 {
     SDL_aligned_free(v->memory);
-    SDL_DestroyMutex(v->lock);
 }
 
 static void set_bank(Guest *g, uint32_t bank)
@@ -270,21 +268,19 @@ void video_out(Video *v, unsigned port, uint8_t value)
     }
 }
 
-void video_frame(Video *v)
+bool video_copy(const Video *v, Picture *p)
 {
     if (!v->width || v->width > VIDEO_MAX_WIDTH || v->height > VIDEO_MAX_HEIGHT)
-        return;
-    SDL_LockMutex(v->lock);
-    v->picture.width = v->width;
-    v->picture.height = v->height;
+        return false;
+    p->width = v->width;
+    p->height = v->height;
     for (int y = 0; y < v->height; y++) {
         uint32_t at = v->start + y * v->pitch;
         if (at + v->width <= VIDEO_MEMORY)
-            memcpy(v->picture.pixels + y * v->width, v->memory + at, v->width);
+            memcpy(p->pixels + y * v->width, v->memory + at, v->width);
     }
-    memcpy(v->picture.palette, v->dac, sizeof v->dac);
-    v->serial++;
-    SDL_UnlockMutex(v->lock);
+    memcpy(p->palette, v->dac, sizeof v->dac);
+    return true;
 }
 
 bool picture_save(const Picture *p, const char *path)

@@ -74,8 +74,15 @@ void script_run(Script *s, Guest *g, Gamepad *pad)
         } else if (!strcmp(l->action, "move"))
             guest_mouse_move(g, l->a, l->b);
         else if (!strcmp(l->action, "save") && g->video.width) {
-            if (!picture_save(&g->video.picture, l->text))
+            static Picture picture;
+            if (!video_copy(&g->video, &picture) || !picture_save(&picture, l->text))
                 fprintf(stderr, "%s: %s\n", l->text, SDL_GetError());
+        } else if (!strcmp(l->action, "shot") && s->shot) {
+            s->shot(s->shot_user, l->text);
+        } else if (!strcmp(l->action, "drawn")) {
+            capture_save_drawn(&g->capture, l->text);
+        } else if (!strcmp(l->action, "view")) {
+            SDL_SetAtomicInt(&g->capture.original, !l->a);
         } else if (!strcmp(l->action, "quit"))
             guest_stop(g, 0);
     }

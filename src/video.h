@@ -21,9 +21,6 @@ typedef struct {
     uint8_t dac[768];
     unsigned dac_index, dac_read;
     uint8_t ports[64], index[2], sequencer[8], crtc[32]; // From 3C0h
-    SDL_Mutex *lock;                                      // Of the picture
-    Picture picture;
-    unsigned serial;
 } Video;
 
 struct Guest;
@@ -32,6 +29,6 @@ void video_destroy(Video *v);
 bool video_int(struct Guest *g, Regs *r);
 uint8_t video_in(Video *v, unsigned port);
 void video_out(Video *v, unsigned port, uint8_t value);
-/* Hand the visible picture to the window. */
-void video_frame(Video *v);
+/* Copy the visible picture. Returns false in text modes. */
+bool video_copy(const Video *v, Picture *p);
 bool picture_save(const Picture *p, const char *path);

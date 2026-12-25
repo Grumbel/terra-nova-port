@@ -2,7 +2,7 @@
 
 PREFIX ?= /usr/local
 BUILD ?= build
-PACKAGES = sdl3 unicorn fluidsynth
+PACKAGES = sdl3 epoxy unicorn fluidsynth
 CFLAGS ?= -O2 -g
 ALL_CFLAGS = -std=gnu17 -Wall -Wextra -MMD -MP $(shell pkg-config --cflags $(PACKAGES)) $(CFLAGS)
 LIBS = $(shell pkg-config --libs $(PACKAGES)) -lm

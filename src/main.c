@@ -1,6 +1,7 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
 #include "guest.h"
 #include "input.h"
+#include "render.h"
 #include "script.h"
 #include <errno.h>
 #include <getopt.h>
@@ -14,6 +15,8 @@ typedef struct {
     char arguments[128];
     int result;
     SDL_AtomicInt finished;
+    SDL_Window *window;
+    SDL_GLContext context;
 } Host;
 
 static void frame(Guest *g, void *user)
@@ -31,73 +34,77 @@ static int SDLCALL run(void *user)
     return 0;
 }
 
-static void draw(SDL_Renderer *renderer, SDL_Texture **texture, Video *v, unsigned *serial)
+/* A window with OpenGL 3.3, visible or not */
+static bool open_window(Host *h, SDL_WindowFlags flags)
 {
-    SDL_LockMutex(v->lock);
-    const Picture *p = &v->picture;
-    if (*serial != v->serial && p->width) {
-        *serial = v->serial;
-        if (!*texture || (*texture)->w != p->width || (*texture)->h != p->height) {
-            SDL_DestroyTexture(*texture);
-            *texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888,
-                                         SDL_TEXTUREACCESS_STREAMING, p->width, p->height);
-        }
-        uint32_t colors[256];
-        for (int i = 0; i < 256; i++) {
-            const uint8_t *c = p->palette + 3 * i;
-            colors[i] = (c[0] << 2 | c[0] >> 4) << 16 | (c[1] << 2 | c[1] >> 4) << 8 |
-                        (c[2] << 2 | c[2] >> 4);
-        }
-        void *pixels;
-        int pitch;
-        if (*texture && SDL_LockTexture(*texture, NULL, &pixels, &pitch)) {
-            for (int y = 0; y < p->height; y++) {
-                uint32_t *out = (uint32_t *)((uint8_t *)pixels + y * pitch);
-                for (int x = 0; x < p->width; x++)
-                    out[x] = colors[p->pixels[y * p->width + x]];
-            }
-            SDL_UnlockTexture(*texture);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+    for (int samples = 4; !h->window && samples >= 0; samples -= 4) {
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, samples > 0);
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, samples);
+        h->window = SDL_CreateWindow("Terra Nova: Strike Force Centauri", 1280, 960,
+                                     flags | SDL_WINDOW_OPENGL);
+        if (h->window && !(h->context = SDL_GL_CreateContext(h->window))) {
+            SDL_DestroyWindow(h->window);
+            h->window = NULL;
         }
     }
-    SDL_UnlockMutex(v->lock);
+    return h->window && render_init();
+}
+
+static void close_window(Host *h)
+{
+    if (h->context) {
+        render_quit();
+        SDL_GL_DestroyContext(h->context);
+    }
+    SDL_DestroyWindow(h->window);
+}
+
+/* For scripts: draw what the window would show. */
+static void shot(void *user, const char *path)
+{
+    Host *h = user;
     int width, height;
-    SDL_GetRenderOutputSize(renderer, &width, &height);
-    float w = SDL_min(width, height * 4 / 3), h = SDL_min(height, width * 3 / 4);
-    SDL_RenderClear(renderer);
-    if (*texture)
-        SDL_RenderTexture(renderer, *texture, NULL,
-                          &(SDL_FRect){(width - w) / 2, (height - h) / 2, w, h});
-    SDL_RenderPresent(renderer);
+    if (!h->window && !open_window(h, SDL_WINDOW_HIDDEN)) {
+        fprintf(stderr, "No OpenGL: %s\n", SDL_GetError());
+        return;
+    }
+    SDL_GetWindowSizeInPixels(h->window, &width, &height);
+    render_draw(&h->guest.capture, width, height);
+    if (!render_save(path, width, height))
+        fprintf(stderr, "%s: %s\n", path, SDL_GetError());
 }
 
 static bool window(Host *h, bool fullscreen)
 {
-    SDL_Window *window;
-    SDL_Renderer *renderer;
-    if (!SDL_CreateWindowAndRenderer("Terra Nova: Strike Force Centauri", 1280, 960,
-                                     SDL_WINDOW_RESIZABLE | (fullscreen ? SDL_WINDOW_FULLSCREEN : 0),
-                                     &window, &renderer))
+    if (!open_window(h, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
+                            (fullscreen ? SDL_WINDOW_FULLSCREEN : 0)))
         return false;
-    SDL_SetRenderVSync(renderer, 1);
-    h->input.window = window;
-    SDL_Texture *texture = NULL;
-    unsigned serial = 0;
+    SDL_GL_SetSwapInterval(1);
+    h->input.window = h->window;
+    SDL_AtomicInt *original = &h->guest.capture.original;
     while (!SDL_GetAtomicInt(&h->finished)) {
         for (SDL_Event e; SDL_PollEvent(&e);) {
+            bool alt = e.type == SDL_EVENT_KEY_DOWN && (e.key.mod & SDL_KMOD_ALT);
             if (e.type == SDL_EVENT_QUIT)
                 guest_quit(&h->guest);
-            else if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_RETURN &&
-                     (e.key.mod & SDL_KMOD_ALT))
-                SDL_SetWindowFullscreen(window,
-                                        !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
-            else
+            else if (alt && e.key.key == SDLK_RETURN)
+                SDL_SetWindowFullscreen(h->window, !(SDL_GetWindowFlags(h->window) &
+                                                     SDL_WINDOW_FULLSCREEN));
+            else if (alt && e.key.key == SDLK_O) {
+                if (!e.key.repeat)
+                    SDL_SetAtomicInt(original, !SDL_GetAtomicInt(original));
+            } else
                 input_event(&h->input, &e);
         }
-        draw(renderer, &texture, &h->guest.video, &serial);
+        int width, height;
+        SDL_GetWindowSizeInPixels(h->window, &width, &height);
+        render_draw(&h->guest.capture, width, height);
+        SDL_GL_SwapWindow(h->window);
     }
-    SDL_DestroyTexture(texture);
-    SDL_DestroyRenderer(renderer);
-    SDL_DestroyWindow(window);
     return true;
 }
 
@@ -109,6 +116,7 @@ static void usage(void)
          "  --saves DIR     directory for saved games and settings\n"
          "  --soundfont FILE  instruments for the music\n"
          "  --fullscreen    start in full screen\n"
+         "  --original      start with the 3D view as the game draws it (Alt+O)\n"
          "  --headless      no window, and time that does not wait\n"
          "  --script FILE   play back input and save pictures\n"
          "  --trace         log files and calls\n"
@@ -178,11 +186,12 @@ static bool make_directories(const char *path)
 
 int main(int argc, char **argv)
 {
-    enum { CD = 256, SAVES, SOUNDFONT, RECORD, FULLSCREEN, HEADLESS, SCRIPT, TRACE, HELP };
+    enum { CD = 256, SAVES, SOUNDFONT, RECORD, FULLSCREEN, HEADLESS, SCRIPT, TRACE, ORIGINAL, HELP };
     static const struct option options[] = {
         {"cd", 1, 0, CD},         {"saves", 1, 0, SAVES}, {"fullscreen", 0, 0, FULLSCREEN},
         {"headless", 0, 0, HEADLESS}, {"script", 1, 0, SCRIPT}, {"trace", 0, 0, TRACE},
         {"help", 0, 0, HELP},     {"soundfont", 1, 0, SOUNDFONT}, {"record", 1, 0, RECORD},
+        {"original", 0, 0, ORIGINAL},
         {0}};
     static Host host;
     Host *h = &host;
@@ -218,6 +227,9 @@ int main(int argc, char **argv)
         case HEADLESS:
             headless = true;
             break;
+        case ORIGINAL:
+            SDL_SetAtomicInt(&h->guest.capture.original, 1);
+            break;
         case SCRIPT:
             script = optarg;
             break;
@@ -249,7 +261,11 @@ int main(int argc, char **argv)
         perror(dos->saves);
         return 1;
     }
-    if (!SDL_Init(headless ? 0 : SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) {
+    if (headless) { // Shots need a window, but no screen.
+        SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
+        SDL_SetAtomicInt(&h->guest.capture.original, 1); // Until the script says "view 1"
+    }
+    if (!SDL_Init(headless ? SDL_INIT_VIDEO : SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) {
         fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return 1;
     }
@@ -262,6 +278,8 @@ int main(int argc, char **argv)
     if (!sound_init(&h->guest.sound, !headless, soundfont))
         fprintf(stderr, "No sound: %s\n", SDL_GetError());
     h->guest.virtual_clock = headless;
+    h->script.shot = shot;
+    h->script.shot_user = h;
     h->guest.frame = frame;
     h->guest.frame_user = h;
     h->input.guest = h->input.gamepad.guest = &h->guest;
@@ -280,6 +298,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "sound: %llu bytes, peak %d, %u MIDI messages\n",
                 (unsigned long long)h->guest.sound.sent, h->guest.sound.peak,
                 h->guest.sound.messages);
+    close_window(h);
     guest_destroy(&h->guest);
     cd_close(&h->guest.cd);
     SDL_Quit();

@@ -369,7 +369,7 @@ static void frame(Guest *g)
         guest_stop(g, 0);
         return;
     }
-    video_frame(&g->video);
+    capture_retrace(g);
     if (g->frame)
         g->frame(g, g->frame_user);
     pace(g);
@@ -559,7 +559,8 @@ static uc_err open_cpu(Guest *g, const Program *p, uint16_t psp)
         (e = uc_hook_add(g->cpu, &hook, UC_HOOK_INSN, out_port, g, 1, 0, UC_X86_INS_OUT)) ||
         (e = uc_hook_add(g->cpu, &hook, UC_HOOK_MEM_UNMAPPED, open_bus, g, RAM_SIZE,
                          UINT32_MAX)) ||
-        (e = uc_hook_add(g->cpu, &hook, UC_HOOK_BLOCK, block, g, 1, 0)))
+        (e = uc_hook_add(g->cpu, &hook, UC_HOOK_BLOCK, block, g, 1, 0)) ||
+        (e = capture_hook(g)))
         return e;
     find_operands(g);
     const uc_x86_mmr gdt = {.base = GDT, .limit = SELECTORS * 8 - 1};
@@ -698,7 +699,8 @@ bool guest_init(Guest *g)
     g->mem = SDL_aligned_alloc(PAGE, RAM_SIZE);
     g->lock = SDL_CreateMutex();
     g->operands = SDL_calloc(IMAGE_SIZE, 1);
-    if (!g->mem || !g->operands || !g->lock || !video_init(&g->video))
+    if (!g->mem || !g->operands || !g->lock || !video_init(&g->video) ||
+        !capture_init(&g->capture))
         return false;
     memset(g->mem, 0, RAM_SIZE);
     g->dos.cd = &g->cd;
@@ -715,6 +717,7 @@ void guest_destroy(Guest *g)
 {
     sound_destroy(&g->sound);
     video_destroy(&g->video);
+    capture_destroy(&g->capture);
     dos_close_all(&g->dos);
     SDL_DestroyMutex(g->lock);
     SDL_free(g->operands);
