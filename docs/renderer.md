@@ -40,8 +40,8 @@ color:
 
     color = palette[haze[line by distance][light[line by shade][texel]]]
 
-- Light, chunk 35: about line 2 × shade, dithered between lines. With line 2,
-  79 % of the near pixels of a view are exactly those of the game.
+- Light, chunk 35: line 2 × shade. In memory (`207228`) the lines are in the
+  opposite order, and the last one is the brightest.
 - Haze, chunk 96: by the distance to the camera, not by depth.
 
 | Cells | 28 | 36 | 44 | 60 | 84 | 100 | 140 | 200 | 240 |
@@ -65,35 +65,66 @@ was 0 in the views examined.
 which sets the light: `14d435` is the mode, `14d43f` and `14d443` its values.
 Many models have a second program for darkness.
 
+People in armor (`68864`, `68a48`) are bones, drawn by `c34f0`. Each limb is an
+image between two joints (`c2c50`). The game sorts them by distance.
+
+## More tables
+
+- A canvas can have one table for everything: type 1
+  at +20h, table at +24h. Infrared uses `202328` for the ground after the haze
+  and without light, `202428` for clouds, `202628` for people and particles.
+- `20e230` has a pointer for each color. If it is set, particles of that color
+  are translucent, and the table gives the new color for each one behind.
+- Ground has two sets of tiles. The nearest cells use those of 64 × 64 pixels
+  (`208c40`), all others 16 × 16 (list at `208d50`). Lakes have different
+  colors in them.
+
+## With OpenGL
+
+The game runs as before and draws its small view. `capture.c` stops it at the
+functions below and records what they get. At the end of the scene it fills
+the view in the buffer of the game with color FE. What has another color
+afterwards is the interface, and `render.c` puts it over its own picture. The
+three small cameras (B) work alike with colors FD to FB.
+
+| Address | What is recorded |
+| --- | --- |
+| `6a2d8`, `6a804` | Start and end of a view: camera, tables, ground, clouds |
+| `aaaa0` | The frame is on the screen |
+| `67ef1`, `68022` | Place and table of an image |
+| `c4f89`, `c55f5`, `c57f4`, `c574d` | Textured and plain polygon, line, point |
+| `c34f0`, `c3266`, `c32d3`, `c3311` | Person, and limb by kind of light |
+| `692b0`, `68fc4` | Wide and thin beam, with both ends in cells |
+| `72af8`, `72b44`, `72478` | Particle as disc or dot |
+| `71833`, `718ff`, `71b74`, `71ba4`, `71c80` | Other dots and streaks |
+| `7ba5c`, `7bb47`, `7bb6a`, `7bb82`, `7bbad` | Rain and snow |
+
+- Textures and tables hold color numbers. The shaders look up light, haze and
+  palette for each texel and filter afterwards.
+- Haze changes smoothly between the lines. The distances are in `haze_stops`.
+- Ground is drawn from the grids without buffers. Walls close the gap between
+  the grids, whose heights differ in the arena.
+- All parts of a person get one distance, so that the order of the game stays.
+- Lines and dots are as thick as a pixel of the game.
+- A blend table becomes the color and opacity that come closest.
+
 ## Checked
 
-`tools/terrain.py` draws terrain and clouds from the files alone. Compared with
-pictures of the game from the same place, hills, tiles, shades and clouds lie
-in the same positions. Exact clouds: 76–94 % of the pixels, away from the horizon, in
-six views.
+For the same frame, scripts can save the view of the game (`drawn`) and that of
+OpenGL (`shot`). Compared by eye in eight maps, with clear sky, rain, snow and
+infrared, in the cockpit, the full view and the small cameras: ground, clouds,
+trees, vehicles, people, beams, smoke and explosions lie in the same places
+with nearly the same colors.
 
-Not checked against the game: models, whose shapes and textures look right on
-their own, but were not in any view examined.
+`tools/terrain.py` draws terrain and clouds from the files alone.
 
-## Plan for OpenGL
+## Differences and gaps
 
-1. Run the game as now. At `6a700` take the camera and copy the object table.
-2. Draw the terrain as a mesh of the two grids, with the tiles as an array
-   texture. Keep color numbers in the textures, and do light, haze and palette
-   in the shader. Then the result has the look of the game, and filtering
-   happens after the palette.
-3. Draw clouds, images of objects and models with a depth buffer.
-4. Fill the view with an unused color at `6a804`. What has another color
-   afterwards is the interface. It goes on top, scaled.
-
-The scene function must still run at first, because the game may use its lists
-of visible objects, for example for targeting. Once that is known, the drawing
-itself can be skipped, which also frees most of the time.
-
-## Not known yet
-
-- The exact rule for the line of light and haze, and its dithering
-- Mountains and planets on the horizon, weather, smoke, explosions and beams
-- How people in armor are put together
-- Craters or other changes to the terrain: whether the mesh must follow them
-- Views with a higher zoom, night vision, and cameras of other squad members
+- Hills are visible further away than in the game.
+- Lit polygons of models are drawn without their light, so that some white
+  ones are too bright.
+- Craters, which the game puts over tiles with bit 6 set (`78128`), are missing.
+- Trees in infrared are darker than in the game.
+- Particles and flakes lie on whole pixels of the game.
+- The game still draws its own view, which takes most of the time.
+- Not examined: maps at night, planets on the horizon.

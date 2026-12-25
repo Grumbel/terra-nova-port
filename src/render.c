@@ -3,7 +3,7 @@
 #include "glutil.h"
 #include <math.h>
 
-enum { UNIT_PALETTE, UNIT_TABLES, UNIT_PIXELS, UNIT_CELLS };
+enum { UNIT_PALETTE, UNIT_TABLES, UNIT_PIXELS, UNIT_CELLS, UNIT_FINE };
 enum { CHUNK = 32, FINE_CHUNKS = 16, COARSE_CHUNKS = 8 };
 
 static const float near_z = 0.02f, far_z = 2000;
@@ -30,13 +30,12 @@ static const char common[] =
     "                p.z * (f + n) / (f - n) - 2.0 * f * n / (f - n), p.z);\n"
     "}\n";
 
-static const char quad_vertex[] =
-    "out vec2 at;\n"
-    "void main()\n"
-    "{\n"
-    "    at = vec2(gl_VertexID & 1, gl_VertexID >> 1);\n"
-    "    gl_Position = vec4(at * 2.0 - 1.0, 0.0, 1.0);\n"
-    "}\n";
+static const char quad_vertex[] = "out vec2 at;\n"
+                                  "void main()\n"
+                                  "{\n"
+                                  "    at = vec2(gl_VertexID & 1, gl_VertexID >> 1);\n"
+                                  "    gl_Position = vec4(at * 2.0 - 1.0, 0.0, 1.0);\n"
+                                  "}\n";
 
 /* The clouds are a plane over the camera with one texel per cell. */
 static const char sky_fragment[] =
@@ -46,7 +45,7 @@ static const char sky_fragment[] =
     "uniform mat3 to_world;\n"
     "uniform vec3 camera;\n" // Row, minus the height, column
     "uniform vec2 wind;\n"
-    "uniform int horizon;\n"
+    "uniform ivec4 horizon;\n"
     "void main()\n"
     "{\n"
     "    vec2 view = (at * 2.0 - 1.0 - window.zw) / window.xy;\n"
@@ -59,8 +58,8 @@ static const char sky_fragment[] =
     "                             1e9);\n"
     "    if (ray.y >= 0.0 || distance >= 800.0) {\n"
     "        float beyond = ray.y >= 0.0 ? 1e9 : distance;\n"
-    "        int c = horizon + (beyond < 937.0 ? 3 : beyond < 2500.0 ? 2 : beyond < 5000.0 ? 1 : 0);\n"
-    "        result = vec4(color(uint(c)), 1.0);\n"
+    "        int c = beyond < 937.0 ? 0 : beyond < 2500.0 ? 1 : beyond < 5000.0 ? 2 : 3;\n"
+    "        result = vec4(color(uint(horizon[c])), 1.0);\n"
     "        return;\n"
     "    }\n"
     "    int line = 0;\n"
@@ -80,7 +79,7 @@ static const char sky_fragment[] =
     "        for (int j = 0; j < 4; j++) {\n"
     "            ivec2 o = ivec2(j & 1, j >> 1);\n"
     "            uint t = texelFetch(pixels, (cell + o) & 255, 0).r;\n"
-    "            vec3 near = line == 0 ? color(t) : color(look_up(CLOUD_TABLE + line, t));\n"
+    "            vec3 near = color(look_up(CLOUD_TABLE + line, t));\n"
     "            vec3 next = line == 0 || line >= 7 ? near\n"
     "                                               : color(look_up(CLOUD_TABLE + line + 1, t));\n"
     "            vec2 w = mix(1.0 - f, f, vec2(o));\n"
@@ -91,9 +90,13 @@ static const char sky_fragment[] =
     "}\n";
 
 /* Without buffers: the number of the vertex gives the cell. Chunks of 32 by
-   32 cells follow each other, so that hidden ones can be left out. */
+   32 cells follow each other, so that hidden ones can be left out. Walls
+   close the gap where the fine grid meets the coarse one, which in some maps
+   has another height. */
 static const char ground_vertex[] =
     "uniform usampler2D cells;\n"
+    "uniform usampler2D fine;\n"
+    "uniform bool walls;\n"
     "uniform vec3 camera;\n"
     "uniform mat3 to_view;\n"
     "uniform vec3 grid;\n" // Size of a cell, first position, chunks per side
@@ -105,23 +108,54 @@ static const char ground_vertex[] =
     "{\n"
     "    return int(p.g | p.b << 8u);\n"
     "}\n"
+    "int height_at(usampler2D grid, ivec2 at)\n"
+    "{\n"
+    "    return (word(texelFetch(grid, at, 0).rgb) ^ 0x8000) - 0x8000 >> 4;\n"
+    "}\n"
+    "void finish(uvec3 own, vec2 place, float height)\n"
+    "{\n"
+    "    cell = uvec2(own.r & 63u, uint(word(own)) >> 2u & 3u);\n"
+    "    shade = (word(own) & 3) << 1 | int(own.r >> 7u);\n"
+    "    offset = vec3(place.y, -height / 24.0, place.x) - camera;\n"
+    "    gl_Position = project(to_view * offset);\n"
+    "}\n"
+    "void wall()\n"
+    "{\n"
+    "    int number = gl_VertexID / 6, side = number / 512, i = number % 512;\n"
+    "    int corners[6] = int[](0, 1, 3, 0, 3, 2);\n"
+    "    ivec2 c = ivec2(corners[gl_VertexID % 6] & 1, corners[gl_VertexID % 6] >> 1);\n"
+    "    int along = i + c.x, across = (side & 1) * 512, part = i / 4;\n"
+    "    bool turned = side >= 2;\n"
+    "    ivec2 a = ivec2(64 + part, 64 + across / 4), b = a + ivec2(1, 0);\n"
+    "    ivec2 outside = ivec2(64 + part, (side & 1) == 0 ? 63 : 192);\n"
+    "    ivec2 inside = ivec2(along, across);\n"
+    "    if (turned) {\n"
+    "        a = a.yx;\n"
+    "        b = b.yx;\n"
+    "        outside = outside.yx;\n"
+    "        inside = inside.yx;\n"
+    "    }\n"
+    "    float height = c.y == 1 ? float(height_at(fine, inside))\n"
+    "                            : mix(float(height_at(cells, a)), float(height_at(cells, b)),\n"
+    "                                  float(along - part * 4) / 4.0);\n"
+    "    spot = vec2(float(along - part * 4) / 4.0, c.y);\n"
+    "    finish(texelFetch(cells, outside, 0).rgb, vec2(inside), height);\n"
+    "}\n"
     "void main()\n"
     "{\n"
+    "    if (walls) {\n"
+    "        wall();\n"
+    "        return;\n"
+    "    }\n"
     "    int number = gl_VertexID / 6, chunk = number / 1024, side = int(grid.z);\n"
     "    ivec2 at = ivec2(chunk % side, chunk / side) * 32 +\n"
     "               ivec2(number % 32, number / 32 % 32);\n"
     "    int even[6] = int[](0, 1, 3, 0, 3, 2), odd[6] = int[](0, 1, 2, 1, 3, 2);\n"
     "    int corner = ((at.x + at.y) & 1) == 0 ? even[gl_VertexID % 6] : odd[gl_VertexID % 6];\n"
     "    ivec2 c = ivec2(corner & 1, corner >> 1);\n"
-    "    uvec3 own = texelFetch(cells, at, 0).rgb;\n"
-    "    int height = word(texelFetch(cells, at + c, 0).rgb);\n"
-    "    height = (height ^ 0x8000) - 0x8000 >> 4;\n"
     "    spot = vec2(c);\n"
-    "    cell = uvec2(own.r & 63u, uint(word(own)) >> 2u & 3u);\n"
-    "    shade = (word(own) & 3) << 1 | int(own.r >> 7u);\n"
-    "    vec2 place = vec2(at + c) * grid.x + grid.y;\n"
-    "    offset = vec3(place.y, -float(height) / 24.0, place.x) - camera;\n"
-    "    gl_Position = project(to_view * offset);\n"
+    "    finish(texelFetch(cells, at, 0).rgb, vec2(at + c) * grid.x + grid.y,\n"
+    "           float(height_at(cells, at + c)));\n"
     "}\n";
 
 static const char ground_fragment[] =
@@ -145,7 +179,8 @@ static const char ground_fragment[] =
     "    int line = 0;\n"
     "    while (line < 15 && distance >= stops[line + 1])\n"
     "        line++;\n"
-    "    float mixing = line < 15 ? (distance - stops[line]) / (stops[line + 1] - stops[line]) : 0.0;\n"
+    "    float mixing = line < 15 ? (distance - stops[line]) / (stops[line + 1] - stops[line]) : "
+    "0.0;\n"
     "    vec2 p = cell.y == 0u ? spot : cell.y == 1u ? vec2(spot.y, 1.0 - spot.x)\n"
     "           : cell.y == 2u ? 1.0 - spot : vec2(1.0 - spot.y, spot.x);\n"
     "    p *= 64.0;\n"
@@ -177,22 +212,22 @@ static const char ground_fragment[] =
     "    result = vec4(sum, 1.0);\n"
     "}\n";
 
-static const char object_vertex[] =
-    "layout(location = 0) in vec3 position;\n"
-    "layout(location = 1) in vec2 texel;\n"
-    "out vec2 spot;\n"
-    "void main()\n"
-    "{\n"
-    "    spot = texel;\n"
-    "    gl_Position = project(position);\n"
-    "}\n";
+static const char object_vertex[] = "layout(location = 0) in vec3 position;\n"
+                                    "layout(location = 1) in vec2 texel;\n"
+                                    "out vec2 spot;\n"
+                                    "void main()\n"
+                                    "{\n"
+                                    "    spot = texel;\n"
+                                    "    gl_Position = project(position);\n"
+                                    "}\n";
 
 static const char object_fragment[] =
     "in vec2 spot;\n"
     "out vec4 result;\n"
     "uniform usampler2D pixels;\n"
     "uniform int table;\n"
-    "uniform int plain;\n" // Color, or -1 for the texture
+    "uniform int plain;\n" // Color, -1 for the texture, -2 for fill
+    "uniform vec4 fill;\n"
     "uniform bool clear;\n" // Color 0 is transparent
     "uniform float opacity;\n"
     "vec4 texel(vec2 p)\n"
@@ -203,6 +238,10 @@ static const char object_fragment[] =
     "}\n"
     "void main()\n"
     "{\n"
+    "    if (plain == -2) {\n"
+    "        result = fill;\n"
+    "        return;\n"
+    "    }\n"
     "    if (plain >= 0) {\n"
     "        result = vec4(color(look_up(table, uint(plain))), opacity);\n"
     "        return;\n"
@@ -233,13 +272,14 @@ static const char picture_fragment[] =
     "out vec4 result;\n"
     "uniform usampler2D pixels;\n"
     "uniform vec2 scale;\n"
-    "uniform ivec4 view;\n" // Left, top, right, bottom
+    "uniform ivec4 views[SCENES];\n" // Left, top, right, bottom
     "vec4 texel(ivec2 p)\n"
     "{\n"
     "    p = clamp(p, ivec2(0), textureSize(pixels, 0) - 1);\n"
     "    uint t = texelFetch(pixels, p, 0).r;\n"
-    "    if (t == uint(VIEW_COLOR) && all(greaterThanEqual(p, view.xy)) &&\n"
-    "        all(lessThan(p, view.zw)))\n"
+    "    int i = VIEW_COLOR - int(t);\n"
+    "    if (i >= 0 && i < SCENES && all(greaterThanEqual(p, views[i].xy)) &&\n"
+    "        all(lessThan(p, views[i].zw)))\n"
     "        return vec4(0.0);\n"
     "    return vec4(color(t), 1.0);\n"
     "}\n"
@@ -264,7 +304,7 @@ static struct {
 } r;
 
 /* Distances at which the lines of the haze start, measured in the game */
-static const float haze_stops[16] = {0,  30, 38, 46,  54,  64,  72,  82,
+static const float haze_stops[16] = {0,  30,  38,  46,  54,  64,  72,  82,
                                      98, 115, 130, 145, 175, 215, 260, 340};
 
 static GLint at(GLuint program, const char *name)
@@ -276,8 +316,9 @@ static GLuint make_program(const char *vertex, const char *fragment)
 {
     char text[4096];
     snprintf(text, sizeof text,
-             "const int LIGHT_TABLE = %d, HAZE_TABLE = %d, CLOUD_TABLE = %d, VIEW_COLOR = %d;\n%s",
-             LIGHT_TABLE, HAZE_TABLE, CLOUD_TABLE, VIEW_COLOR, common);
+             "const int LIGHT_TABLE = %d, HAZE_TABLE = %d, CLOUD_TABLE = %d, VIEW_COLOR = %d,\n"
+             "SCENES = %d;\n%s",
+             LIGHT_TABLE, HAZE_TABLE, CLOUD_TABLE, VIEW_COLOR, SCENES, common);
     GLuint p = gl_program(text, vertex, fragment);
     if (!p)
         return 0;
@@ -286,6 +327,7 @@ static GLuint make_program(const char *vertex, const char *fragment)
     glUniform1i(at(p, "tables"), UNIT_TABLES);
     glUniform1i(at(p, "pixels"), UNIT_PIXELS);
     glUniform1i(at(p, "cells"), UNIT_CELLS);
+    glUniform1i(at(p, "fine"), UNIT_FINE);
     glUniform2f(at(p, "depth_range"), near_z, far_z);
     return p;
 }
@@ -313,6 +355,7 @@ bool render_init(void)
     glUseProgram(r.ground);
     glUniform1fv(at(r.ground, "stops"), 16, haze_stops);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glDepthFunc(GL_LEQUAL); // Later parts of an object lie on top.
     glActiveTexture(GL_TEXTURE0 + UNIT_PIXELS);
     r.palette = gl_table(GL_TEXTURE_2D);
     r.tables = gl_table(GL_TEXTURE_2D);
@@ -420,12 +463,14 @@ static void upload_frame(const Frame *f)
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8UI, 256, 1, 0, GL_RGB_INTEGER, GL_UNSIGNED_BYTE, colors);
     bind(UNIT_PIXELS, GL_TEXTURE_2D, r.screen);
     bytes(p->width, p->height, p->pixels);
-    if (!f->scene.valid)
-        return;
+}
+
+static void upload_scene(const Scene *s)
+{
     bind(UNIT_TABLES, GL_TEXTURE_2D, r.tables);
-    bytes(256, f->scene.table_count, f->scene.tables);
+    bytes(256, s->table_count, s->tables);
     glBindBuffer(GL_ARRAY_BUFFER, r.buffer);
-    glBufferData(GL_ARRAY_BUFFER, f->scene.vertex_count * sizeof(SceneVertex), f->scene.vertices,
+    glBufferData(GL_ARRAY_BUFFER, s->vertex_count * sizeof(SceneVertex), s->vertices,
                  GL_STREAM_DRAW);
 }
 
@@ -442,8 +487,8 @@ static bool chunk_visible(const Scene *s, int grid, int chunks, int number, floa
         for (int j = 0; j < 3; j++)
             for (int k = 0; k < 3; k++)
                 v[k] += p[j] * s->matrix[j][k];
-        outside &= (v[0] > v[2]) | (v[0] < -v[2]) << 1 | (v[1] > v[2]) << 2 |
-                   (v[1] < -v[2]) << 3 | (v[2] < 0) << 4;
+        outside &= (v[0] > v[2]) | (v[0] < -v[2]) << 1 | (v[1] > v[2]) << 2 | (v[1] < -v[2]) << 3 |
+                   (v[2] < 0) << 4;
     }
     return !outside;
 }
@@ -455,6 +500,7 @@ static void draw_ground(const Scene *s)
     glUniformMatrix3fv(at(r.ground, "to_view"), 1, GL_FALSE, &s->matrix[0][0]);
     bind(UNIT_PIXELS, GL_TEXTURE_2D_ARRAY, r.tiles);
     glBindVertexArray(r.plain_array);
+    glUniform1i(at(r.ground, "walls"), 0);
     for (int grid = 0; grid < 2; grid++) {
         int chunks = grid ? COARSE_CHUNKS : FINE_CHUNKS;
         float cell = grid ? 4 : 1, start = grid ? -256 : 0;
@@ -469,35 +515,62 @@ static void draw_ground(const Scene *s)
                 glDrawArrays(GL_TRIANGLES, i * CHUNK * CHUNK * 6, CHUNK * CHUNK * 6);
         }
     }
+    glUniform1i(at(r.ground, "walls"), 1);
+    bind(UNIT_FINE, GL_TEXTURE_2D, r.cells[0]);
+    glDrawArrays(GL_TRIANGLES, 0, 4 * (FINE_POINTS - 1) * 6);
 }
 
-static void draw_objects(Capture *c, const Scene *s, float line_width)
+/* A table for blending gives the new color for each one behind. Find the color
+   and opacity that come closest. */
+static void fit_blend(const uint8_t *table, const uint8_t *palette, float fill[4])
 {
+    float behind[3] = {0}, after[3] = {0}, product = 0, square = 0;
+    for (int i = 0; i < 256 * 3; i++) {
+        behind[i % 3] += palette[i] / (63.0f * 256);
+        after[i % 3] += palette[table[i / 3] * 3 + i % 3] / (63.0f * 256);
+    }
+    for (int i = 0; i < 256 * 3; i++) {
+        float x = palette[i] / 63.0f - behind[i % 3];
+        product += x * (palette[table[i / 3] * 3 + i % 3] / 63.0f - after[i % 3]);
+        square += x * x;
+    }
+    float kept = square > 0 ? fminf(fmaxf(product / square, 0), 0.98f) : 0;
+    for (int i = 0; i < 3; i++)
+        fill[i] = fminf(fmaxf((after[i] - kept * behind[i]) / (1 - kept), 0), 1);
+    fill[3] = 1 - kept;
+}
+
+static void draw_objects(Capture *c, const Scene *s, const uint8_t *palette)
+{
+    float fills[SCENE_TABLES][4] = {0};
+    GLint fill = at(r.object, "fill");
     GLint table = at(r.object, "table"), plain = at(r.object, "plain");
     GLint clear = at(r.object, "clear"), opacity = at(r.object, "opacity");
     glUseProgram(r.object);
     glBindVertexArray(r.array);
     glEnable(GL_BLEND);
-    glDepthFunc(GL_LEQUAL);
-    glPointSize(line_width);
     for (int i = 0; i < s->draw_count; i++) {
         const SceneDraw *d = &s->draws[i];
-        static const GLenum kinds[] = {GL_TRIANGLE_FAN, GL_LINES, GL_POINTS};
         glUniform1i(table, d->table);
-        glUniform1i(plain, d->texture < 0 ? d->color : -1);
+        glUniform1i(plain, d->blend ? -2 : d->texture < 0 ? d->color : -1);
+        if (d->blend) {
+            if (!fills[d->blend][3])
+                fit_blend(s->tables[d->blend], palette, fills[d->blend]);
+            glUniform4fv(fill, 1, fills[d->blend]);
+        }
         glUniform1f(opacity, d->translucent ? 0.5f : 1);
         glUniform1i(clear, d->texture >= 0 && c->assets->textures[d->texture].transparent);
         bind(UNIT_PIXELS, GL_TEXTURE_2D, d->texture < 0 ? r.empty : object_texture(c, d->texture));
         glDepthMask(!d->translucent);
-        glDrawArrays(kinds[d->kind], d->first, d->count);
+        glDrawArrays(GL_TRIANGLE_FAN, d->first, d->count);
     }
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
 }
 
-static void draw_view(Capture *c, const Frame *f, float scale)
+static void draw_view(Capture *c, const Frame *f, const Scene *s)
 {
-    const Scene *s = &f->scene;
+    upload_scene(s);
     float pw = f->picture.width, ph = f->picture.height;
     float window[4] = {s->width / pw, s->height / ph, (2 * s->left + s->width) / pw - 1,
                        1 - (2 * s->top + s->height) / ph};
@@ -507,10 +580,11 @@ static void draw_view(Capture *c, const Frame *f, float scale)
         glUniform4fv(at(programs[i], "window"), 1, window);
     }
     // Rays: the inverse of the matrix, which only scales and turns
-    const float(*m)[3] = s->matrix;
+    const float (*m)[3] = s->matrix;
     float inverse[9], det = 0;
     for (int i = 0; i < 3; i++)
-        det += m[0][i] * (m[1][(i + 1) % 3] * m[2][(i + 2) % 3] - m[1][(i + 2) % 3] * m[2][(i + 1) % 3]);
+        det += m[0][i] *
+               (m[1][(i + 1) % 3] * m[2][(i + 2) % 3] - m[1][(i + 2) % 3] * m[2][(i + 1) % 3]);
     for (int i = 0; i < 3; i++)
         for (int j = 0; j < 3; j++) // Cofactors, for columns of rays
             inverse[i * 3 + j] = (m[(j + 1) % 3][(i + 1) % 3] * m[(j + 2) % 3][(i + 2) % 3] -
@@ -520,13 +594,13 @@ static void draw_view(Capture *c, const Frame *f, float scale)
     glUniformMatrix3fv(at(r.sky, "to_world"), 1, GL_FALSE, inverse);
     glUniform3fv(at(r.sky, "camera"), 1, s->position);
     glUniform2fv(at(r.sky, "wind"), 1, s->wind);
-    glUniform1i(at(r.sky, "horizon"), s->horizon);
+    glUniform4i(at(r.sky, "horizon"), s->horizon[0], s->horizon[1], s->horizon[2], s->horizon[3]);
     bind(UNIT_PIXELS, GL_TEXTURE_2D, r.clouds);
     glBindVertexArray(r.plain_array);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glEnable(GL_DEPTH_TEST);
     draw_ground(s);
-    draw_objects(c, s, scale);
+    draw_objects(c, s, f->picture.palette);
     glDisable(GL_DEPTH_TEST);
 }
 
@@ -540,18 +614,31 @@ void render_draw(Capture *c, int width, int height)
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     if (!f->picture.width)
         return;
-    glViewport((width - w) / 2, (height - h) / 2, w, h);
+    int left = (width - w) / 2, low = (height - h) / 2;
+    glViewport(left, low, w, h);
     if (fresh)
         upload_frame(f);
-    if (f->scene.valid) {
-        upload_assets(c);
-        draw_view(c, f, (float)w / f->picture.width);
+    upload_assets(c);
+    float sx = (float)w / f->picture.width, sy = (float)h / f->picture.height;
+    GLint views[SCENES][4] = {0};
+    glEnable(GL_SCISSOR_TEST);
+    for (int i = 0; i < SCENES; i++) {
+        const Scene *s = &f->scenes[i];
+        if (!s->valid)
+            continue;
+        views[i][0] = s->left;
+        views[i][1] = s->top;
+        views[i][2] = s->left + s->width;
+        views[i][3] = s->top + s->height;
+        glScissor(left + (int)(s->left * sx), low + (int)(h - views[i][3] * sy),
+                  (int)(s->width * sx) + 2, (int)(s->height * sy) + 2);
+        glClear(GL_DEPTH_BUFFER_BIT);
+        draw_view(c, f, s);
     }
+    glDisable(GL_SCISSOR_TEST);
     glUseProgram(r.picture);
-    const Scene *s = &f->scene;
-    glUniform4i(at(r.picture, "view"), s->left, s->top, s->valid ? s->left + s->width : 0,
-                s->valid ? s->top + s->height : 0);
-    glUniform2f(at(r.picture, "scale"), (float)w / f->picture.width, (float)h / f->picture.height);
+    glUniform4iv(at(r.picture, "views"), SCENES, views[0]);
+    glUniform2f(at(r.picture, "scale"), sx, sy);
     bind(UNIT_PIXELS, GL_TEXTURE_2D, r.screen);
     glBindVertexArray(r.plain_array);
     glEnable(GL_BLEND);

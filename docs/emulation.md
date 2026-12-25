@@ -10,6 +10,8 @@ In memory they are `IMAGE_DELTA` higher.
 | `dos.c`, `cd.c` | Files on C: and D:, from the installation and the ISO image |
 | `dpmi.c` | Memory, selectors, exceptions, real-mode calls |
 | `video.c` | VESA 2.0 with a linear framebuffer |
+| `capture.c`, `scene.h` | Records the 3D view while the game draws it |
+| `render.c`, `glutil.c` | Draws the picture and the 3D view with OpenGL |
 | `mouse.c` | Mouse driver |
 | `sound.c` | The drivers of the Audio Interface Library |
 | `input.c`, `gamepad.c` | Keyboard, mouse and gamepad through SDL |

@@ -9,10 +9,32 @@ enum {
     FRAME_SHOWN = 0xaaaa0,
     IMAGE_PLACE = 0x67ef1,
     IMAGE_TABLE = 0x68022,
-    TEXTURED = 0xc4f74,
+    TEXTURED = 0xc4f89, // All of its entries meet here.
     POLYGON = 0xc55f5,
     LINE = 0xc57f4,
     POINT = 0xc574d,
+    BEAM = 0x692b0,
+    LIGHTNING = 0x68fc4,
+    PARTICLE = 0x719dc,
+    PARTICLE_DISC = 0x72af8,
+    PARTICLE_DISC_2 = 0x72b44,
+    PARTICLE_DOT = 0x72478,
+    LIGHT_PARTICLE = 0x71ba4,
+    SPARK = 0x71b74,
+    FAR_PARTICLE = 0x71833, // A cloud of them at one distance
+    TURNED_PARTICLE = 0x718ff,
+    STREAK = 0x71bf4,
+    STREAK_LINE = 0x71c80,
+    FIGURE = 0xc34f0, // A person in armor
+    FIGURE_DRAWN = 0xc3aa8,
+    LIMB = 0xc3266, // Three places that draw one, by the light
+    LIMB_LIT = 0xc32d3,
+    LIMB_LIT_TWICE = 0xc3311,
+    WEATHER = 0x7ba5c,
+    FLAKE_SHORT = 0x7bb47, // Three places that draw a pixel
+    FLAKE_UPPER = 0x7bb6a,
+    FLAKE_LOWER = 0x7bb82,
+    FLAKE_IMAGE = 0x7bbad,
 };
 
 /* Its data */
@@ -27,11 +49,18 @@ enum {
     HAZE = 0x1baee0,
     CLOUD_HAZE = 0x1b95e0,
     TILE_LIST = 0x208c40,
+    FAR_TILES = 0x208d50, // Points to the list of small ones, 16 x 16
+    INFRARED = 0x202328,  // Tables that replace light
+    INFRARED_CLOUDS = 0x202428,
+    INFRARED_PARTICLES = 0x202628,
+    BRIGHT_CLOUDS = 0x202828,
     CLOUDS = 0x212d88,
     WIND = 0x212dbc,
     DAYTIME = 0x22d44b,
     LINE_COLOR = 0x14f424,
     ZOOM_X = 0x209bcc,
+    BLEND_TABLES = 0x20e230, // One for each color, or 0
+    CLOUD_DEPTH = 0x20c95c,  // Of a cloud of particles
     ZOOM_Y = 0x209bd0,
 };
 
@@ -73,6 +102,41 @@ static bool update(uint8_t *copy, const uint8_t *now, size_t size)
     return true;
 }
 
+static void average(const uint8_t *pixels, int count, const uint8_t *palette, int sum[3])
+{
+    for (int i = 0; i < count * 3; i++)
+        sum[i % 3] += palette[pixels[i / 3] * 3 + i % 3];
+    for (int i = 0; i < 3; i++)
+        sum[i] /= count;
+}
+
+/* The game draws only the nearest cells with large tiles. Lakes have another
+   color in the small ones, which would be missing without them. */
+static bool update_tile(Guest *g, int number)
+{
+    uint32_t at = get32(data(g, TILE_LIST + 4 * number));
+    const uint8_t *tile = at ? guest_at(g, at, TILE_SIZE * TILE_SIZE) : NULL;
+    if (!tile)
+        return false;
+    const uint8_t *list = guest_at(g, get32(data(g, FAR_TILES)), 4 * TILES);
+    const uint8_t *small = list ? guest_at(g, get32(list + 4 * number), 256) : NULL;
+    uint8_t large[TILE_SIZE * TILE_SIZE];
+    if (small) {
+        const uint8_t *palette = g->capture.work->picture.palette;
+        int near[3] = {0}, far[3] = {0}, difference = 0;
+        average(tile, TILE_SIZE * TILE_SIZE, palette, near);
+        average(small, 256, palette, far);
+        for (int i = 0; i < 3; i++)
+            difference = SDL_max(difference, SDL_abs(near[i] - far[i]));
+        if (difference >= 8) { // Of 63
+            for (int i = 0; i < TILE_SIZE * TILE_SIZE; i++)
+                large[i] = small[i / TILE_SIZE / 4 * 16 + i % TILE_SIZE / 4];
+            tile = large;
+        }
+    }
+    return update(g->capture.assets->tiles[number], tile, sizeof large);
+}
+
 static void update_assets(Guest *g)
 {
     SceneAssets *a = g->capture.assets;
@@ -84,11 +148,8 @@ static void update_assets(Guest *g)
     ground |= update(a->coarse, guest_at(g, get32(map + 0x42), sizeof a->coarse), sizeof a->coarse);
     a->ground_serial += ground;
     bool tiles = false;
-    for (int i = 0; i < TILES; i++) {
-        uint32_t at = get32(data(g, TILE_LIST + 4 * i));
-        if (at)
-            tiles |= update(a->tiles[i], guest_at(g, at, sizeof a->tiles[i]), sizeof a->tiles[i]);
-    }
+    for (int i = 0; i < TILES; i++)
+        tiles |= update_tile(g, i);
     a->tiles_serial += tiles;
     uint32_t clouds = get32(data(g, CLOUDS));
     if (clouds)
@@ -97,18 +158,41 @@ static void update_assets(Guest *g)
     SDL_UnlockMutex(g->capture.lock);
 }
 
+static Scene *current(Capture *c)
+{
+    return &c->work->scenes[c->slot];
+}
+
+/* Extra cameras keep their place as long as their buffer does. */
+static int find_slot(const Capture *c, uint32_t view, int width)
+{
+    if (width >= MAIN_WIDTH)
+        return 0;
+    int slot = 1;
+    for (int i = 1; i < SCENES; i++) {
+        if (c->found[i].view == view)
+            return i;
+        if (!c->found[i].view && c->found[slot].view)
+            slot = i;
+    }
+    return slot;
+}
+
 static void begin(Guest *g)
 {
     Capture *c = &g->capture;
-    Scene *s = &c->work->scene;
     const uint8_t *canvas = guest_at(g, get32(data(g, CANVAS)), 0x28);
-    c->recording = c->complete = false;
-    s->valid = false;
+    c->recording = c->figure = false;
     memset(c->images, 0, sizeof c->images);
     if (g->video.width != 320 || !canvas || SDL_GetAtomicInt(&c->original))
         return;
+    c->slot = find_slot(c, get32(canvas), get16(canvas + 8));
+    Scene *s = current(c);
+    s->valid = false;
+    s->view = get32(canvas);
     s->width = get16(canvas + 8);
     s->height = get16(canvas + 10);
+    s->row = get16(canvas + 12);
     for (int i = 0; i < 3; i++) {
         s->position[i] = fix(data(g, VIEW_POSITION + 4 * i));
         for (int j = 0; j < 3; j++)
@@ -121,7 +205,7 @@ static void begin(Guest *g)
 
 static int find_table(Guest *g, uint32_t at)
 {
-    Scene *s = &g->capture.work->scene;
+    Scene *s = current(&g->capture);
     const uint8_t *table = guest_at(g, at, 256);
     if (!table)
         return -1;
@@ -141,6 +225,12 @@ static int canvas_table(Guest *g)
 {
     const uint8_t *canvas = guest_at(g, get32(data(g, CANVAS)), 0x28);
     return canvas && get32(canvas + 0x20) == 1 ? find_table(g, get32(canvas + 0x24)) : -1;
+}
+
+/* The same for particles, which have a table of their own */
+static int particle_table(Guest *g)
+{
+    return canvas_table(g) < 0 ? -1 : find_table(g, IMAGE_DELTA + INFRARED_PARTICLES);
 }
 
 /* Run lengths as in docs/assets.md */
@@ -245,9 +335,52 @@ static SceneVertex *add_draw(Scene *s, SceneDraw draw)
 
 static SceneVertex read_point(const uint8_t *p, float width, float height)
 {
-    return (SceneVertex){fix(p), fix(p + 4), fix(p + 8),
-                         (int16_t)get16(p + 0x16) / 256.0f * width,
+    return (SceneVertex){fix(p), fix(p + 4), fix(p + 8), (int16_t)get16(p + 0x16) / 256.0f * width,
                          (int16_t)get16(p + 0x18) / 256.0f * height};
+}
+
+/* The game sorts the parts of a person, whose limbs are flat images. At one
+   distance the order of drawing decides here, too. */
+static void flatten(Capture *c, SceneVertex *v, int count)
+{
+    if (!c->figure || count < 1)
+        return;
+    if (c->figure_z <= 0)
+        c->figure_z = v[0].z;
+    for (int i = 0; i < count && c->figure_z > 0; i++) {
+        if (v[i].z <= 0)
+            continue;
+        v[i].x *= c->figure_z / v[i].z;
+        v[i].y *= c->figure_z / v[i].z;
+        v[i].z = c->figure_z;
+    }
+}
+
+/* An image between two joints. The corners are on the stack in pixels of the
+   game, and after them pointers to the joints. */
+static void add_limb(Guest *g, const Registers *r)
+{
+    Capture *c = &g->capture;
+    const uint8_t *image = guest_at(g, r->eax, 28), *corners = guest_at(g, r->esp, 0xfc);
+    if (!image || !corners)
+        return;
+    const uint8_t *joints[] = {guest_at(g, get32(corners + 0xf4), 12),
+                               guest_at(g, get32(corners + 0xf8), 12)};
+    int texture = find_texture(g, image);
+    if (!joints[0] || !joints[1] || texture < 0)
+        return;
+    SceneVertex *v =
+        add_draw(current(c), (SceneDraw){.count = 4, .texture = texture, .table = canvas_table(g)});
+    float half_x = fix(data(g, VIEW_HALF)), half_y = fix(data(g, VIEW_HALF + 4));
+    float center_x = fix(data(g, VIEW_CENTER)), center_y = fix(data(g, VIEW_CENTER + 4));
+    for (int i = 0; v && i < 4; i++) {
+        const uint8_t *p = corners + 24 * i;
+        float z = fix(joints[i / 2] + 8);
+        v[i] = (SceneVertex){(fix(p) - center_x) / half_x * z, (center_y - fix(p + 4)) / half_y * z,
+                             z, fix(p + 8), fix(p + 12)};
+    }
+    if (v)
+        flatten(c, v, 4);
 }
 
 static void add_polygon(Guest *g, uint32_t list, unsigned count, SceneDraw draw, float w, float h)
@@ -256,11 +389,148 @@ static void add_polygon(Guest *g, uint32_t list, unsigned count, SceneDraw draw,
     if (!in || count < 1 || count > 64)
         return;
     draw.count = count;
-    SceneVertex *out = add_draw(&g->capture.work->scene, draw);
+    SceneVertex *out = add_draw(current(&g->capture), draw);
     for (unsigned i = 0; out && i < count; i++) {
         const uint8_t *p = guest_at(g, get32(in + 4 * i), 0x1c);
         out[i] = p ? read_point(p, w, h) : (SceneVertex){0};
     }
+    if (out)
+        flatten(&g->capture, out, count);
+}
+
+/* Pixels of the game from the middle of the view to its edge */
+static float half_size(Guest *g, int axis)
+{
+    const Scene *s = current(&g->capture);
+    return (axis ? s->height : s->width) / 2.0f;
+}
+
+/* A strip between two points that faces the camera. The widths are in pixels
+   of the game. */
+static void add_strip(Guest *g, SceneVertex a, SceneVertex b, float wa, float wb, int color,
+                      int table)
+{
+    const float near = 0.05f, hx = half_size(g, 0), hy = half_size(g, 1);
+    if (a.z < near && b.z < near)
+        return;
+    SceneVertex *behind = a.z < near ? &a : b.z < near ? &b : NULL;
+    if (behind) {
+        SceneVertex from = *behind, to = behind == &a ? b : a;
+        float t = (near - from.z) / (to.z - from.z);
+        behind->x += (to.x - from.x) * t;
+        behind->y += (to.y - from.y) * t;
+        behind->z = near;
+    }
+    float dx = (b.x / b.z - a.x / a.z) * hx, dy = (b.y / b.z - a.y / a.z) * hy;
+    float length = SDL_sqrtf(dx * dx + dy * dy);
+    float nx = length > 0 ? -dy / length : 0, ny = length > 0 ? dx / length : 1;
+    SceneVertex *v =
+        add_draw(current(&g->capture),
+                 (SceneDraw){.count = 4, .texture = -1, .table = table, .color = color});
+    for (int i = 0; v && i < 4; i++) {
+        SceneVertex p = i == 0 || i == 3 ? a : b;
+        float w = (i == 0 || i == 3 ? wa : wb) / 2 * (i < 2 ? 1 : -1);
+        p.x += nx * w / hx * p.z;
+        p.y += ny * w / hy * p.z;
+        v[i] = p;
+    }
+}
+
+static void add_disc(Guest *g, SceneVertex p, float radius, int corners, SceneDraw draw)
+{
+    if (p.z <= 0)
+        return;
+    draw.count = corners;
+    draw.texture = -1;
+    SceneVertex *v = add_draw(current(&g->capture), draw);
+    for (int i = 0; v && i < corners; i++) {
+        float angle = (i + 0.5f) * 2 * SDL_PI_F / corners;
+        v[i] = p;
+        v[i].x += SDL_cosf(angle) * radius / half_size(g, 0) * p.z;
+        v[i].y += SDL_sinf(angle) * radius / half_size(g, 1) * p.z;
+    }
+}
+
+static SceneDraw solid(Guest *g, uint8_t color)
+{
+    return (SceneDraw){.color = color, .table = particle_table(g)};
+}
+
+/* Some colors of particles are translucent. */
+static SceneDraw particle(Guest *g, uint8_t color)
+{
+    uint32_t table = get32(data(g, BLEND_TABLES + 4 * color));
+    int blend = table ? find_table(g, table) : 0;
+    SceneDraw draw = solid(g, color);
+    if (blend > 0 && draw.table < 0) {
+        draw.blend = blend;
+        draw.translucent = true;
+    }
+    return draw;
+}
+
+static void add_dot(Guest *g, SceneVertex p, SceneDraw draw)
+{
+    add_disc(g, p, 0.7071f, 4, draw); // A square as large as a pixel
+}
+
+/* A pixel of the game at a distance */
+static SceneVertex from_pixel(Guest *g, int32_t x, int32_t y, float z)
+{
+    float hx = half_size(g, 0), hy = half_size(g, 1);
+    return (SceneVertex){(x + 0.5f - hx) / hx * z, (hy - y - 0.5f) / hy * z, z, 0, 0};
+}
+
+/* An image with its corner at a pixel */
+static void add_flake(Guest *g, const Registers *r)
+{
+    const uint8_t *image = guest_at(g, r->eax, 28);
+    int texture = image ? find_texture(g, image) : -1;
+    if (texture < 0)
+        return;
+    SceneVertex *v =
+        add_draw(current(&g->capture), (SceneDraw){.count = 4, .texture = texture, .table = -1});
+    int w = get16(image + 8), h = get16(image + 10);
+    for (int i = 0; v && i < 4; i++) {
+        int x = i == 1 || i == 2 ? w : 0, y = i >= 2 ? h : 0;
+        v[i] = from_pixel(g, (int32_t)r->edx + x, (int32_t)r->ebx + y, g->capture.depth[0]);
+        v[i].u = x;
+        v[i].v = y;
+    }
+}
+
+static SceneVertex from_world(const Scene *s, uint32_t col, uint32_t row, uint32_t height)
+{
+    float p[3] = {(int32_t)row / 65536.0f, (int32_t)height / -65536.0f, (int32_t)col / 65536.0f};
+    float v[3] = {0};
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++)
+            v[j] += (p[i] - s->position[i]) * s->matrix[i][j];
+    return (SceneVertex){v[0], v[1], v[2], 0, 0};
+}
+
+/* From eax, edx, ebx to ecx and two values on the stack, all in cells */
+static void add_beam(Guest *g, const Registers *r, bool wide)
+{
+    const Scene *s = current(&g->capture);
+    const uint8_t *stack = guest_at(g, r->esp, 20);
+    if (!stack)
+        return;
+    SceneVertex a = from_world(s, r->eax, r->edx, r->ebx);
+    SceneVertex b = from_world(s, r->ecx, get32(stack + 4), get32(stack + 8));
+    float wa = 1, wb = 1;
+    if (wide) {
+        float size = fix(stack + 12) * fix(data(g, ZOOM_X));
+        wa = SDL_max(size / SDL_max(a.z, 0.05f), 1);
+        wb = SDL_max(size / SDL_max(b.z, 0.05f), 1);
+    }
+    add_strip(g, a, b, wa, wb, stack[wide ? 16 : 12], particle_table(g));
+}
+
+static float depth_from(const uint8_t *inverse)
+{
+    int32_t i = fix_raw(inverse);
+    return i > 0 ? 65536.0f / i : 0;
 }
 
 /* The game has the place on the screen, the distance on its stack and the size
@@ -268,7 +538,7 @@ static void add_polygon(Guest *g, uint32_t list, unsigned count, SceneDraw draw,
 static void place_image(Guest *g, const Registers *r)
 {
     Capture *c = &g->capture;
-    const Scene *s = &c->work->scene;
+    const Scene *s = current(c);
     const uint8_t *stack = guest_at(g, r->esp, 12), *image = guest_at(g, r->esi, 28);
     const uint8_t *object = guest_at(g, r->ebp, 0x1b);
     c->image.known = false;
@@ -313,10 +583,10 @@ static void add_image(Guest *g, const Registers *r)
     int texture = find_texture(g, image);
     if (texture < 0)
         return;
-    SceneVertex *v = add_draw(&c->work->scene, (SceneDraw){.count = 4,
-                                                           .texture = texture,
-                                                           .table = find_table(g, r->edi),
-                                                           .translucent = image[4] == 5});
+    SceneVertex *v = add_draw(current(c), (SceneDraw){.count = 4,
+                                                      .texture = texture,
+                                                      .table = find_table(g, r->edi),
+                                                      .translucent = image[4] == 5});
     if (!v)
         return;
     float w = get16(image + 8), h = get16(image + 10);
@@ -327,67 +597,113 @@ static void add_image(Guest *g, const Registers *r)
     }
 }
 
+static uint8_t mark(int slot)
+{
+    return VIEW_COLOR - slot;
+}
+
+/* Infrared and the like replace light with a table for everything. The clouds
+   have another one instead of haze. */
+static void set_sky(Guest *g, Scene *s)
+{
+    uint8_t (*clouds)[256] = s->tables + CLOUD_TABLE;
+    int horizon = *data(g, DAYTIME) == 2 ? 0x20 : 0xa2;
+    const uint8_t *canvas = guest_at(g, get32(data(g, CANVAS)), 0x28);
+    const uint8_t *table =
+        canvas && get32(canvas + 0x20) == 1 ? guest_at(g, get32(canvas + 0x24), 256) : NULL;
+    for (int i = 0; i < 256; i++)
+        clouds[0][i] = i;
+    for (int i = 0; i < 4; i++)
+        s->horizon[i] = horizon + 3 - i;
+    if (!table)
+        return;
+    bool infrared = get32(canvas + 0x24) == IMAGE_DELTA + INFRARED;
+    const uint8_t *sky = data(g, infrared ? INFRARED_CLOUDS : BRIGHT_CLOUDS);
+    for (int i = 0; i < 4; i++)
+        s->horizon[i] = sky[s->horizon[i]];
+    for (int i = 0; i < 8; i++)
+        memcpy(clouds[i], sky, 256);
+    for (int line = 0; line < 16; line++)
+        for (int i = 0; i < 256; i++) {
+            s->tables[LIGHT_TABLE + line][i] = i;
+            s->tables[HAZE_TABLE + line][i] = table[s->tables[HAZE_TABLE + line][i]];
+        }
+}
+
 static void end(Guest *g)
 {
     Capture *c = &g->capture;
-    Scene *s = &c->work->scene;
-    const uint8_t *canvas = guest_at(g, get32(data(g, CANVAS)), 0x28);
+    Scene *s = current(c);
     c->recording = false;
-    if (!canvas)
-        return;
-    unsigned row = get16(canvas + 12);
-    uint32_t bits = get32(canvas);
-    uint8_t *view = guest_at(g, bits, row * s->height);
-    if (!view || row < (unsigned)s->width || s->width * s->height > (int)sizeof s->drawn)
+    uint8_t *view = guest_at(g, s->view, s->row * s->height);
+    if (!view || s->row < (unsigned)s->width || s->width * s->height > (int)sizeof s->drawn)
         return;
     memcpy(s->tables[LIGHT_TABLE], data(g, LIGHT), 16 * 256);
     memcpy(s->tables[HAZE_TABLE], data(g, HAZE), 16 * 256);
     memcpy(s->tables[CLOUD_TABLE], data(g, CLOUD_HAZE), 8 * 256);
     s->wind[0] = fix(data(g, WIND));
     s->wind[1] = fix(data(g, WIND + 4));
-    s->horizon = *data(g, DAYTIME) == 2 ? 0x20 : 0xa2;
+    set_sky(g, s);
     update_assets(g);
     for (int y = 0; y < s->height; y++) {
-        memcpy(s->drawn + y * s->width, view + y * row, s->width);
-        memset(view + y * row, VIEW_COLOR, s->width);
+        memcpy(s->drawn + y * s->width, view + y * s->row, s->width);
+        memset(view + y * s->row, mark(c->slot), s->width);
     }
-    c->view = bits;
-    c->row = row;
-    c->complete = true;
+    c->drawn[c->slot] = true;
+}
+
+/* How many pixels differ, up to a limit */
+static int compare(const Picture *p, const Scene *s, const uint8_t *view, int left, int top,
+                   int limit)
+{
+    int wrong = 0;
+    for (int y = 0; y < s->height && wrong < limit; y++)
+        for (int x = 0; x < s->width; x++)
+            wrong += p->pixels[(top + y) * p->width + left + x] != view[y * s->row + x];
+    return wrong;
 }
 
 /* The game copies its buffer to the screen, and then draws a few things like
    the crosshair there. Find the view by the best match. */
-static bool locate(Guest *g)
+static bool locate(Guest *g, int slot)
 {
     Capture *c = &g->capture;
-    Scene *s = &c->work->scene;
+    Scene *s = &c->work->scenes[slot];
     const Picture *p = &c->work->picture;
-    const uint8_t *view = guest_at(g, c->view, c->row * s->height);
+    const uint8_t *view = guest_at(g, s->view, s->row * s->height);
     if (!view)
         return false;
-    if (c->found.view != c->view || c->found.width != s->width || c->found.height != s->height) {
-        int size = s->width * s->height, least = size / 10;
-        c->found.width = 0;
+    int least = s->width * s->height / 5;
+    if (c->found[slot].view != s->view || c->found[slot].width != s->width ||
+        c->found[slot].height != s->height ||
+        compare(p, s, view, c->found[slot].left, c->found[slot].top, least) >= least) {
+        c->found[slot].width = 0;
         for (int top = 0; top + s->height <= p->height; top++)
             for (int left = 0; left + s->width <= p->width; left++) {
-                int wrong = 0;
-                for (int y = 0; y < s->height && wrong < least; y++)
-                    for (int x = 0; x < s->width; x++)
-                        wrong += p->pixels[(top + y) * p->width + left + x] != view[y * c->row + x];
+                int wrong = compare(p, s, view, left, top, least);
                 if (wrong < least) {
                     least = wrong;
-                    c->found.view = c->view;
-                    c->found.left = left;
-                    c->found.top = top;
-                    c->found.width = s->width;
-                    c->found.height = s->height;
+                    c->found[slot].left = left;
+                    c->found[slot].top = top;
+                    c->found[slot].width = s->width;
                 }
             }
+        c->found[slot].view = s->view;
+        c->found[slot].height = s->height;
     }
-    s->left = c->found.left;
-    s->top = c->found.top;
-    return c->found.width;
+    s->left = c->found[slot].left;
+    s->top = c->found[slot].top;
+    return c->found[slot].width;
+}
+
+static bool marked(const Picture *p, const Scene *s, int slot)
+{
+    if (!s->valid || s->left + s->width > p->width || s->top + s->height > p->height)
+        return false;
+    for (int y = 0; y < s->height; y++)
+        if (memchr(p->pixels + (s->top + y) * p->width + s->left, mark(slot), s->width))
+            return true;
+    return false;
 }
 
 static void swap(Frame **a, Frame **b)
@@ -397,15 +713,31 @@ static void swap(Frame **a, Frame **b)
     *b = f;
 }
 
+/* Views that weren't drawn again stay as long as the picture has their marks,
+   as in a pause. */
 static void publish(Guest *g)
 {
     Capture *c = &g->capture;
-    c->work->scene.valid = c->complete;
-    c->complete = false;
+    for (int i = 0; i < SCENES; i++)
+        c->work->scenes[i].valid = c->drawn[i] && locate(g, i);
     SDL_LockMutex(c->lock);
+    const Frame *last = c->fresh ? c->ready : c->front;
+    for (int i = 0; i < SCENES; i++) {
+        if (!c->drawn[i] && marked(&c->work->picture, &last->scenes[i], i))
+            memcpy(&c->work->scenes[i], &last->scenes[i], sizeof(Scene));
+        c->drawn[i] = false;
+    }
     swap(&c->work, &c->ready);
     c->fresh = true;
     SDL_UnlockMutex(c->lock);
+}
+
+static bool any_drawn(const Capture *c)
+{
+    for (int i = 0; i < SCENES; i++)
+        if (c->drawn[i])
+            return true;
+    return false;
 }
 
 static void probe(uc_engine *cpu, uint64_t pc, uint32_t size, void *user)
@@ -416,8 +748,7 @@ static void probe(uc_engine *cpu, uint64_t pc, uint32_t size, void *user)
     uint32_t at = pc - IMAGE_DELTA;
     if (at == DRAW_SCENE)
         begin(g);
-    if (at == FRAME_SHOWN && c->complete && video_copy(&g->video, &c->work->picture)) {
-        c->complete = locate(g);
+    if (at == FRAME_SHOWN && any_drawn(c) && video_copy(&g->video, &c->work->picture)) {
         c->published = g->now;
         publish(g);
     }
@@ -454,16 +785,75 @@ static void probe(uc_engine *cpu, uint64_t pc, uint32_t size, void *user)
         const uint8_t *canvas = guest_at(g, get32(data(g, CANVAS)), 0x28);
         if (!a || !canvas || (at == LINE && !b))
             break;
-        draw.kind = at == LINE ? DRAW_LINE : DRAW_POINT;
-        draw.count = at == LINE ? 2 : 1;
-        draw.color = at == LINE ? *data(g, LINE_COLOR) : canvas[0x10];
-        draw.table = canvas_table(g);
-        SceneVertex *v = add_draw(&c->work->scene, draw);
-        if (v) {
-            v[0] = read_point(a, 1, 1);
-            if (at == LINE)
-                v[1] = read_point(b, 1, 1);
+        int color = at == LINE ? *data(g, LINE_COLOR) : canvas[0x10], table = canvas_table(g);
+        if (at == LINE)
+            add_strip(g, read_point(a, 1, 1), read_point(b, 1, 1), 1, 1, color, table);
+        else
+            add_dot(g, read_point(a, 1, 1), (SceneDraw){.color = color, .table = table});
+        break;
+    }
+    case BEAM:
+    case LIGHTNING:
+        add_beam(g, &r, at == BEAM);
+        break;
+    case PARTICLE:
+    case STREAK: {
+        const uint8_t *stack = guest_at(g, r.esp, 20);
+        if (stack) {
+            c->depth[0] = depth_from(stack + 4);
+            c->depth[1] = depth_from(stack + (at == STREAK ? 16 : 4));
         }
+        break;
+    }
+    case PARTICLE_DISC:
+    case PARTICLE_DISC_2:
+        // The game draws the smaller ones as dots.
+        if ((int32_t)r.ebx >= 0x8000)
+            add_disc(g, from_pixel(g, r.eax, r.edx, c->depth[0]), (int32_t)r.ebx / 65536.0f, 16,
+                     particle(g, r.ecx));
+        break;
+    case PARTICLE_DOT:
+        add_dot(g, from_pixel(g, r.eax, r.edx, c->depth[0]), particle(g, r.ebx));
+        break;
+    case WEATHER: {
+        // Rain and snow come in layers, with the last one behind the ground.
+        static const float depths[] = {4, 12, 30, 1500};
+        c->depth[0] = depths[SDL_min(r.edx, 3)];
+        break;
+    }
+    case FIGURE:
+    case FIGURE_DRAWN:
+        c->figure = at == FIGURE;
+        c->figure_z = 0;
+        break;
+    case LIMB:
+    case LIMB_LIT:
+    case LIMB_LIT_TWICE:
+        add_limb(g, &r);
+        break;
+    case LIGHT_PARTICLE:
+    case SPARK:
+        add_dot(g, from_pixel(g, (int16_t)r.edx, (int16_t)r.ebx, c->depth[0]), solid(g, r.eax));
+        break;
+    case FAR_PARTICLE:
+    case TURNED_PARTICLE:
+        c->depth[0] = fix(data(g, CLOUD_DEPTH));
+        add_dot(g, from_pixel(g, (int16_t)r.edx, (int16_t)r.ebx, c->depth[0]), solid(g, r.eax));
+        break;
+    case FLAKE_SHORT:
+    case FLAKE_UPPER:
+    case FLAKE_LOWER:
+        add_dot(g, from_pixel(g, r.edx, r.ebx, c->depth[0]), solid(g, r.eax));
+        break;
+    case FLAKE_IMAGE:
+        add_flake(g, &r);
+        break;
+    case STREAK_LINE: {
+        const uint8_t *canvas = guest_at(g, get32(data(g, CANVAS)), 0x28);
+        if (canvas)
+            add_strip(g, from_pixel(g, r.eax, r.edx, c->depth[0]),
+                      from_pixel(g, r.ebx, r.ecx, c->depth[1]), 1, 1, canvas[0x10],
+                      particle_table(g));
         break;
     }
     }
@@ -471,9 +861,37 @@ static void probe(uc_engine *cpu, uint64_t pc, uint32_t size, void *user)
 
 uc_err capture_hook(Guest *g)
 {
-    static const uint32_t places[] = {DRAW_SCENE,  SCENE_DRAWN, FRAME_SHOWN, IMAGE_PLACE,
-                                      IMAGE_TABLE, TEXTURED,    POLYGON,     LINE,
-                                      POINT};
+    static const uint32_t places[] = {DRAW_SCENE,
+                                      SCENE_DRAWN,
+                                      FRAME_SHOWN,
+                                      IMAGE_PLACE,
+                                      IMAGE_TABLE,
+                                      TEXTURED,
+                                      POLYGON,
+                                      LINE,
+                                      POINT,
+                                      BEAM,
+                                      LIGHTNING,
+                                      PARTICLE,
+                                      PARTICLE_DISC,
+                                      PARTICLE_DOT,
+                                      STREAK,
+                                      STREAK_LINE,
+                                      WEATHER,
+                                      FLAKE_SHORT,
+                                      FLAKE_UPPER,
+                                      FLAKE_LOWER,
+                                      FLAKE_IMAGE,
+                                      FAR_PARTICLE,
+                                      TURNED_PARTICLE,
+                                      LIGHT_PARTICLE,
+                                      SPARK,
+                                      PARTICLE_DISC_2,
+                                      FIGURE,
+                                      FIGURE_DRAWN,
+                                      LIMB,
+                                      LIMB_LIT,
+                                      LIMB_LIT_TWICE};
     uc_err e = UC_ERR_OK;
     uc_hook hook;
     for (unsigned i = 0; !e && i < SDL_arraysize(places); i++) {
@@ -487,20 +905,11 @@ void capture_retrace(Guest *g)
 {
     Capture *c = &g->capture;
     // A frame with a view may be half done now.
-    if (c->recording || c->complete || (c->published && g->now - c->published < 100 * SDL_NS_PER_MS))
+    if (c->recording || any_drawn(c) ||
+        (c->published && g->now - c->published < 100 * SDL_NS_PER_MS))
         return;
-    if (!video_copy(&g->video, &c->work->picture))
-        return;
-    /* While the game is paused, its picture still has marks, so the last view
-       must stay. */
-    SDL_LockMutex(c->lock);
-    if (c->published && g->video.width == 320) {
-        const Frame *last = c->fresh ? c->ready : c->front;
-        memcpy(&c->work->scene, &last->scene, sizeof(Scene));
-        c->complete = c->work->scene.valid;
-    }
-    SDL_UnlockMutex(c->lock);
-    publish(g);
+    if (video_copy(&g->video, &c->work->picture))
+        publish(g);
 }
 
 Frame *capture_take(Capture *c, bool *fresh)
@@ -522,12 +931,15 @@ bool capture_save_drawn(Capture *c, const char *path)
     c->saved |= fresh;
     static Picture p;
     p = f->picture;
-    for (int y = 0; f->scene.valid && y < f->scene.height; y++)
-        for (int x = 0; x < f->scene.width; x++) {
-            uint8_t *out = &p.pixels[(f->scene.top + y) * p.width + f->scene.left + x];
-            if (*out == VIEW_COLOR)
-                *out = f->scene.drawn[y * f->scene.width + x];
-        }
+    for (int i = 0; i < SCENES; i++) {
+        const Scene *s = &f->scenes[i];
+        for (int y = 0; s->valid && y < s->height; y++)
+            for (int x = 0; x < s->width; x++) {
+                uint8_t *out = &p.pixels[(s->top + y) * p.width + s->left + x];
+                if (*out == mark(i))
+                    *out = s->drawn[y * s->width + x];
+            }
+    }
     return picture_save(&p, path);
 }
 

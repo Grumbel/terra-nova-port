@@ -103,7 +103,8 @@ random mission.
 Do not press Ctrl+Alt+5, 6 or 7 *. They stop for a debugger of the developers,
 which ends the game.
 
-The port adds Alt+Enter for full screen and Ctrl+F10 to release the mouse.
+The port adds Alt+Enter for full screen, Alt+O for the 3D view as the game
+draws it, and Ctrl+F10 to release the mouse.
 
 ## In the code
 

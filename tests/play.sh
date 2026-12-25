@@ -52,6 +52,13 @@ check() { # check NAME same|differ PICTURE PICTURE
 34000 pad 6
 35000 save @c.png
 35100 quit'; } | play strafe &
+# In a pause the game doesn't draw its view again, but the picture must stay.
+{ echo "$mission"; echo '26000 shot @a.png
+26100 view 1
+28500 pad 6
+29500 shot @b.png
+30500 shot @c.png
+30600 quit'; } | play opengl &
 { echo '13000 move -640 -480
 13500 move 186 424
 14000 click 0
@@ -70,6 +77,10 @@ wait
 check 'the stick walks' differ idle-a.png walk-a.png
 check 'the pause stops the mission' same strafe-a.png strafe-b.png
 check 'the mission goes on after it' differ strafe-b.png strafe-c.png
+check 'OpenGL draws the view' differ opengl-a.png opengl-b.png
+check 'the view stays in a pause' same opengl-b.png opengl-c.png
+if grep -q -i 'opengl\|shader' "$work/opengl.log"; then
+    echo 'FAIL: OpenGL reports errors'; failed=1; fi
 if [ -s "$work/save/TNOVA/SAVE02.RES" ]; then echo 'ok: a game is saved'; else
     echo 'FAIL: no saved game'; failed=1; fi
 exit $failed

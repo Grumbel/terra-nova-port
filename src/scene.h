@@ -18,7 +18,9 @@ enum {
     CLOUD_TABLE = 32,
     OTHER_TABLES = 40,
     SCENE_TEXTURES = 4096,
-    VIEW_COLOR = 0xfe, // Marks the view in the picture of the game
+    VIEW_COLOR = 0xfe, // Marks the first view in the picture of the game
+    SCENES = 4,        // The next ones have the colors below.
+    MAIN_WIDTH = 200,  // Narrower views are extra cameras.
 };
 
 /* Coordinates of the view: x and y grow to the right and up, and the picture
@@ -27,25 +29,25 @@ typedef struct {
     float x, y, z, u, v;
 } SceneVertex;
 
-typedef enum { DRAW_POLYGON, DRAW_LINE, DRAW_POINT } DrawKind;
-
+/* A convex polygon. Lines and dots become thin ones. */
 typedef struct {
     int first, count;
-    DrawKind kind;
     int texture; // Or -1 for a plain color
     int table;   // Line of the tables, or -1
+    int blend;   // Line that gives the new color for each one behind, or 0
     uint8_t color;
     bool translucent;
 } SceneDraw;
 
 typedef struct {
     bool valid;
+    uint32_t view, row;           // Its address in the buffer of the game
     int left, top, width, height; // Of the view in the picture
     /* Row, minus the height, and column of the camera in cells, and what one
        cell along each adds to x, y and z */
     float position[3], matrix[3][3];
     float wind[2];
-    uint8_t horizon; // Color
+    uint8_t horizon[4]; // Colors of the sky behind the clouds, the last one far away
     uint8_t tables[SCENE_TABLES][256];
     int table_count, vertex_count, draw_count;
     SceneVertex vertices[SCENE_VERTICES];
@@ -70,8 +72,9 @@ typedef struct {
     int texture_count; // They stay until the end.
 } SceneAssets;
 
-/* A finished frame: the picture of the game and the view that belongs to it */
+/* A finished frame: the picture of the game and the views that belong to it,
+   the main one first */
 typedef struct {
     Picture picture;
-    Scene scene;
+    Scene scenes[SCENES];
 } Frame;

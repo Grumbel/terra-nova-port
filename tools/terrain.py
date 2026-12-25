@@ -87,7 +87,7 @@ class Terrain:
             tile = np.minimum(grid["tile"][r, c], len(self.tiles) - 1)
             texel = self.tiles[tile, np.clip(y * 64, 0, 63).astype(int),
                                np.clip(x * 64, 0, 63).astype(int)]
-            lit = self.light[grid["shade"][r, c] + 1, texel]
+            lit = self.light[2 * grid["shade"][r, c], texel]
             line = np.interp(distance[mask], *HAZE)
             low = np.minimum(line.astype(int), 14)
             part = (line - low)[:, None]
