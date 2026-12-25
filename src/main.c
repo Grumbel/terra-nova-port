@@ -19,7 +19,8 @@ typedef struct {
 static void frame(Guest *g, void *user)
 {
     Host *h = user;
-    script_run(&h->script, g);
+    script_run(&h->script, g, &h->input.gamepad);
+    gamepad_update(&h->input.gamepad);
 }
 
 static int SDLCALL run(void *user)
@@ -127,11 +128,11 @@ static bool default_directory(char *out, size_t size, const char *variable, cons
 }
 
 /* On the first start, copy the settings of the installation and choose the
-   sound cards that the host has the drivers for. */
+   devices that the host provides. */
 static bool make_settings(Dos *dos)
 {
-    static const char path[] = "TNOVA/TN.CFG", *const names[] = {"midi_num ", "digi_num "};
-    static const int cards[] = {12, 3}; // General MIDI and Sound Blaster 16
+    static const char path[] = "TNOVA/TN.CFG", *const names[] = {"midi_num ", "digi_num ", "joystick "};
+    static const int cards[] = {12, 3, 0}; // General MIDI, Sound Blaster 16, standard joystick
     char host[1100];
     struct stat info;
     snprintf(host, sizeof host, "%s/%s", dos->saves, path);
@@ -149,7 +150,7 @@ static bool make_settings(Dos *dos)
     for (char *line = strtok(text, "\r\n"); line; line = strtok(NULL, "\r\n")) {
         const char *value = line;
         char changed[32];
-        for (int i = 0; i < 2; i++)
+        for (int i = 0; i < 3; i++)
             if (!strncmp(line, names[i], strlen(names[i]))) {
                 snprintf(changed, sizeof changed, "%s%d", names[i], cards[i]);
                 value = changed;
@@ -261,7 +262,7 @@ int main(int argc, char **argv)
     h->guest.virtual_clock = headless;
     h->guest.frame = frame;
     h->guest.frame_user = h;
-    h->input.guest = &h->guest;
+    h->input.guest = h->input.gamepad.guest = &h->guest;
     if (headless)
         run(h);
     else {

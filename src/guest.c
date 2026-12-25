@@ -11,6 +11,8 @@ static const uint32_t pit_hz = 1193182;
 /* 256 bytes take 512 ns, about 140 million instructions per second. */
 enum { SPEED = 512, SLOWEST = 8192, CALL_NS = 1000 };
 
+enum { DRAW_VIEW = 0x27f04 }; // Runs once per frame of a mission
+
 static uint64_t pit_ns(uint32_t count)
 {
     return count * SDL_NS_PER_SECOND / pit_hz;
@@ -157,6 +159,15 @@ static void interrupt(uc_engine *cpu, uint32_t num, void *user)
     ds = r.ds;
     // Loops around calls measure the speed of the machine.
     g->now += CALL_NS;
+    bool leave = num == 0xff && eip - EXCEPTION_RETURN <= 2;
+    if (leave || (num < 32 && g->exceptions[num].offset)) {
+        if (g->trace && !leave && num) // The game counts on failing divisions.
+            fprintf(stderr, "Exception %02x at %08x\n", num, eip - IMAGE_DELTA);
+        g->resume = eip;
+        g->vector = leave ? LEAVE_EXCEPTION : EXCEPTION + (int)num;
+        uc_emu_stop(cpu);
+        return;
+    }
     // The game may have a handler of its own.
     if (g->vectors[num].offset < STUBS || g->vectors[num].offset >= STUBS + 256) {
         g->resume = eip;
@@ -179,9 +190,8 @@ static void interrupt(uc_engine *cpu, uint32_t num, void *user)
     guest_stop(g, 1);
 }
 
-static uint8_t pit_read(Guest *g)
+static uint8_t pit_read(Guest *g, Pit *p)
 {
-    Pit *p = &g->pit;
     if (!p->high_read && !p->latched) {
         uint64_t ticks = (g->now - p->start) * pit_hz / SDL_NS_PER_SECOND;
         p->latch = p->count - ticks % p->count;
@@ -193,9 +203,8 @@ static uint8_t pit_read(Guest *g)
     return p->latch >> 8;
 }
 
-static void pit_write(Guest *g, uint8_t v)
+static void pit_write(Guest *g, Pit *p, uint8_t v)
 {
-    Pit *p = &g->pit;
     p->high_write = !p->high_write;
     if (p->high_write) {
         p->low = v;
@@ -204,8 +213,49 @@ static void pit_write(Guest *g, uint8_t v)
     p->count = p->low | v << 8;
     p->count = p->count ? p->count : 65536;
     p->start = g->now;
+    if (p != &g->pit)
+        return;
     p->due = g->now + pit_ns(p->count);
     schedule(g);
+}
+
+static void pit_control(Guest *g, uint8_t v)
+{
+    Pit *p = v >> 6 == 0 ? &g->pit : v >> 6 == 2 ? &g->timer : NULL;
+    if (!p)
+        return;
+    p->high_read = false;
+    p->latched = false;
+    if (v & 0x30)
+        p->high_write = false;
+    else if (p->count) {
+        pit_read(g, p);
+        p->high_read = false;
+        p->latched = true;
+    }
+}
+
+/* A write starts a pulse for each axis. Its length tells the position. */
+static uint8_t gameport_read(Guest *g)
+{
+    enum { ACCESS_NS = 1000, SHORTEST_NS = 24200, RANGE_NS = 1100000 };
+    Gameport *p = &g->gameport;
+    uint8_t value = 0xf0; // No buttons
+    g->now += ACCESS_NS;
+    SDL_LockMutex(g->lock);
+    for (int i = 0; i < 4; i++)
+        if (g->now - p->start < SHORTEST_NS + (uint64_t)((p->axes[i] + 1) / 2 * RANGE_NS))
+            value |= 1 << i;
+    SDL_UnlockMutex(g->lock);
+    return value;
+}
+
+void guest_joystick(Guest *g, float x, float y)
+{
+    SDL_LockMutex(g->lock);
+    g->gameport.axes[0] = SDL_clamp(x, -1.f, 1.f);
+    g->gameport.axes[1] = SDL_clamp(y, -1.f, 1.f);
+    SDL_UnlockMutex(g->lock);
 }
 
 /* A program that polls this port waits for an edge. */
@@ -231,13 +281,17 @@ static uint8_t in_byte(Guest *g, uint32_t port)
     case 0xa1:
         return g->masks[1];
     case 0x40:
-        return pit_read(g);
+        return pit_read(g, &g->pit);
+    case 0x42:
+        return g->timer.count ? pit_read(g, &g->timer) : 0;
     case 0x60:
         return g->scan;
     case 0x61:
         return 0;
     case 0x64: // Nothing waits, and the controller takes commands.
         return 0;
+    case 0x201:
+        return gameport_read(g);
     case 0x3da:
         return video_status(g);
     default:
@@ -264,20 +318,16 @@ static void out_byte(Guest *g, uint32_t port, uint8_t v)
         g->masks[1] = v;
         break;
     case 0x40:
-        pit_write(g, v);
+        pit_write(g, &g->pit, v);
+        break;
+    case 0x42:
+        pit_write(g, &g->timer, v);
         break;
     case 0x43:
-        if (v & 0xc0)
-            break;
-        g->pit.high_read = false;
-        g->pit.latched = false;
-        if (v & 0x30)
-            g->pit.high_write = false;
-        else {
-            pit_read(g);
-            g->pit.high_read = false;
-            g->pit.latched = true;
-        }
+        pit_control(g, v);
+        break;
+    case 0x201:
+        g->gameport.start = g->now;
         break;
     default:
         if (port >= 0x3c0 && port < 0x3e0)
@@ -364,10 +414,23 @@ static void events(Guest *g)
     g->vector = irq < 8 ? irq + 8 : irq - 8 + 0x70;
 }
 
+/* The menus have 640 pixels per line and draw some views too. */
+bool guest_in_mission(const Guest *g)
+{
+    return g->video.width == 320 && g->drawn && g->now - g->drawn < 400 * SDL_NS_PER_MS;
+}
+
+bool guest_paused(const Guest *g)
+{
+    return g->video.width == 320 && g->drawn && !guest_in_mission(g);
+}
+
 static void block(uc_engine *cpu, uint64_t pc, uint32_t size, void *user)
 {
     Guest *g = user;
     g->now += size * g->speed / 256;
+    if (pc == IMAGE_DELTA + DRAW_VIEW)
+        g->drawn = g->now;
     if (g->now < g->next_event)
         return;
     events(g);
@@ -415,6 +478,57 @@ static void enter_interrupt(Guest *g)
     g->resume = g->vectors[vector].offset;
     flags &= ~INTERRUPTS;
     uc_reg_write_batch(g->cpu, ids, values, 2);
+}
+
+/* Call the function that the game has set through DPMI. It gets a frame that it
+   may change: the way back, an error code, and EIP, CS, EFLAGS, ESP and SS. */
+static void enter_exception(Guest *g)
+{
+    uint32_t flags, esp;
+    uint16_t cs, ss, data = DATA_SELECTOR;
+    int ids[] = {UC_X86_REG_EFLAGS, UC_X86_REG_ESP, UC_X86_REG_SS, UC_X86_REG_CS};
+    void *values[] = {&flags, &esp, &ss, &cs};
+    uc_reg_read_batch(g->cpu, ids, values, 4);
+    unsigned number = g->vector - EXCEPTION;
+    g->vector = NO_VECTOR;
+    uint32_t at = EXCEPTION_STACK + EXCEPTION_STACK_SIZE;
+    if (esp > EXCEPTION_STACK && esp < at) // An exception in the handler
+        at = esp;
+    at -= 32;
+    if (at < EXCEPTION_STACK + 512) {
+        fputs("Too many nested exceptions\n", stderr);
+        g->failed = g->done = true;
+        return;
+    }
+    const uint32_t frame[] = {EXCEPTION_RETURN, CODE_SELECTOR, 0, g->resume, cs, flags, esp, ss};
+    for (unsigned i = 0; i < SDL_arraysize(frame); i++)
+        put32(g->mem + at + 4 * i, frame[i]);
+    flags &= ~INTERRUPTS;
+    esp = at;
+    ss = data;
+    g->resume = g->exceptions[number].offset;
+    uc_reg_write_batch(g->cpu, ids, values, 3);
+}
+
+static void leave_exception(Guest *g)
+{
+    uint32_t at, flags, esp;
+    uint16_t cs, ss;
+    g->vector = NO_VECTOR;
+    uc_reg_read(g->cpu, UC_X86_REG_ESP, &at); // Behind the way back
+    const uint8_t *frame = guest_at(g, at, 24);
+    if (!frame) {
+        g->failed = g->done = true;
+        return;
+    }
+    g->resume = get32(frame + 4);
+    cs = get16(frame + 8);
+    flags = get32(frame + 12);
+    esp = get32(frame + 16);
+    ss = get16(frame + 20);
+    int ids[] = {UC_X86_REG_EFLAGS, UC_X86_REG_ESP, UC_X86_REG_SS, UC_X86_REG_CS};
+    void *values[] = {&flags, &esp, &ss, &cs};
+    uc_reg_write_batch(g->cpu, ids, values, 4);
 }
 
 /* The drawing routines patch operands in their own code. In the file, most of
@@ -488,6 +602,7 @@ static void make_stubs(Guest *g)
     static const uint8_t other[] = {0x50, 0xb0, 0x20, 0xe6, 0x20, 0x58, 0xcf};
     memcpy(g->mem + STUBS, other, sizeof other);
     memcpy(g->mem + STUBS + 16, timer, sizeof timer);
+    put16(g->mem + EXCEPTION_RETURN, 0xffcd); // int FFh, for leave_exception()
     /* pusha, push ds, push es, ds = es = data, load the registers from
        MOUSE_CALL, call far, and back again */
     uint8_t *p = g->mem + MOUSE_STUB;
@@ -548,7 +663,12 @@ int guest_run(Guest *g, const char *path, const char *arguments)
             e = UC_ERR_EXCEPTION;
             break;
         }
-        enter_interrupt(g);
+        if (g->vector == LEAVE_EXCEPTION)
+            leave_exception(g);
+        else if (g->vector >= EXCEPTION)
+            enter_exception(g);
+        else
+            enter_interrupt(g);
     }
     if (e) {
         int ids[] = {UC_X86_REG_EIP, UC_X86_REG_EAX, UC_X86_REG_EBX, UC_X86_REG_ECX, UC_X86_REG_EDX,

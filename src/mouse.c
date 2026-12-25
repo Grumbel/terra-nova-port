@@ -113,6 +113,24 @@ void guest_mouse_move(Guest *g, float dx, float dy)
     SDL_UnlockMutex(g->lock);
 }
 
+void guest_mouse_position(Guest *g, float *x, float *y)
+{
+    SDL_LockMutex(g->lock);
+    *x = g->mouse.x;
+    *y = g->mouse.y;
+    SDL_UnlockMutex(g->lock);
+}
+
+void guest_mouse_place(Guest *g, float x, float y)
+{
+    Mouse *m = &g->mouse;
+    SDL_LockMutex(g->lock);
+    m->x = SDL_clamp(x, m->min_x, m->max_x);
+    m->y = SDL_clamp(y, m->min_y, m->max_y);
+    m->events |= 1;
+    SDL_UnlockMutex(g->lock);
+}
+
 void guest_mouse_button(Guest *g, unsigned button, bool down)
 {
     Mouse *m = &g->mouse;

@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
 #pragma once
-#include "guest.h"
+#include "gamepad.h"
 
 /* Turns SDL events into input of the guest */
 typedef struct {
@@ -8,6 +8,7 @@ typedef struct {
     SDL_Window *window;
     bool down[SDL_SCANCODE_COUNT];
     unsigned buttons;
+    Gamepad gamepad;
 } Input;
 
 void input_event(Input *in, const SDL_Event *event);

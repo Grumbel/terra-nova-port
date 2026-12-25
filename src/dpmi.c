@@ -193,6 +193,7 @@ bool dpmi_int(Guest *g, Regs *r)
 {
     bool ok = true;
     uint16_t bx = r->ebx;
+    uint8_t bl = r->ebx;
     Selector *s;
     uint8_t *p;
     switch (r->eax & 0xffff) {
@@ -276,11 +277,18 @@ bool dpmi_int(Guest *g, Regs *r)
         put16(g->mem + (bx & 255) * 4 + 2, r->ecx);
         put16(g->mem + (bx & 255) * 4, r->edx);
         break;
-    case 0x0202: // Exceptions end the program.
-        set_low(&r->ecx, CODE_SELECTOR);
-        r->edx = STUBS;
+    case 0x0202:
+        if ((ok = bl < SDL_arraysize(g->exceptions))) {
+            bool set = g->exceptions[bl].offset;
+            set_low(&r->ecx, set ? g->exceptions[bl].selector : CODE_SELECTOR);
+            r->edx = set ? g->exceptions[bl].offset : STUBS;
+        }
         break;
-    case 0x0203:
+    case 0x0203: // Setting the default again ends the program at an exception.
+        if ((ok = bl < SDL_arraysize(g->exceptions))) {
+            g->exceptions[bl].selector = r->ecx;
+            g->exceptions[bl].offset = r->edx == STUBS ? 0 : r->edx;
+        }
         break;
     case 0x0400: // Version 0.90, 32 bits, a Pentium, interrupts at 08h and 70h
         set_low(&r->eax, 0x005a);

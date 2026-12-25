@@ -31,6 +31,7 @@ void input_release(Input *in)
             key(in, i, false);
     for (unsigned i = 0; i < 3; i++)
         button(in, i, false);
+    gamepad_release(&in->gamepad);
 }
 
 void input_event(Input *in, const SDL_Event *e)
@@ -67,5 +68,7 @@ void input_event(Input *in, const SDL_Event *e)
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         input_release(in);
         break;
+    default:
+        gamepad_event(&in->gamepad, e);
     }
 }

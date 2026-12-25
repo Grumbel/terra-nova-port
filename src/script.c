@@ -36,13 +36,16 @@ bool script_load(Script *s, const char *path)
         }
         l.ms = ms;
         sscanf(text, "%*s %*s %i %i", &l.a, &l.b);
-        if (!strcmp(l.action, "key") || !strcmp(l.action, "click")) {
-            bool key = *l.action == 'k';
-            strcpy(l.action, key ? "down" : "press");
-            ok = insert(s, l);
-            strcpy(l.action, key ? "up" : "release");
-            l.ms += HOLD_MS;
-        }
+        static const char *const pairs[][3] = {
+            {"key", "down", "up"}, {"click", "press", "release"}, {"pad", "hold", "free"}};
+        for (unsigned i = 0; i < SDL_arraysize(pairs); i++)
+            if (!strcmp(l.action, pairs[i][0])) {
+                strcpy(l.action, pairs[i][1]);
+                ok = insert(s, l);
+                strcpy(l.action, pairs[i][2]);
+                l.ms += HOLD_MS;
+                break;
+            }
         ok = ok && insert(s, l);
     }
     fclose(f);
@@ -51,7 +54,7 @@ bool script_load(Script *s, const char *path)
     return ok;
 }
 
-void script_run(Script *s, Guest *g)
+void script_run(Script *s, Guest *g, Gamepad *pad)
 {
     for (; s->next < s->count && s->lines[s->next].ms * SDL_NS_PER_MS <= g->now; s->next++) {
         const ScriptLine *l = &s->lines[s->next];
@@ -59,7 +62,16 @@ void script_run(Script *s, Guest *g)
             guest_key(g, l->a, *l->action == 'd');
         else if (!strcmp(l->action, "press") || !strcmp(l->action, "release"))
             guest_mouse_button(g, l->a, *l->action == 'p');
-        else if (!strcmp(l->action, "move"))
+        else if (!strcmp(l->action, "hold") || !strcmp(l->action, "free")) {
+            SDL_Event e = {.gbutton = {.type = *l->action == 'h' ? SDL_EVENT_GAMEPAD_BUTTON_DOWN
+                                                                 : SDL_EVENT_GAMEPAD_BUTTON_UP,
+                                       .button = l->a}};
+            gamepad_event(pad, &e);
+        } else if (!strcmp(l->action, "axis")) {
+            SDL_Event e = {
+                .gaxis = {.type = SDL_EVENT_GAMEPAD_AXIS_MOTION, .axis = l->a, .value = l->b}};
+            gamepad_event(pad, &e);
+        } else if (!strcmp(l->action, "move"))
             guest_mouse_move(g, l->a, l->b);
         else if (!strcmp(l->action, "save") && g->video.width) {
             if (!picture_save(&g->video.picture, l->text))

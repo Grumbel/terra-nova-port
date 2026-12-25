@@ -17,8 +17,11 @@ enum {
     WINDOW = 0xa0000, // Shows a bank of the video memory
     WINDOW_SIZE = 0x10000,
     GDT = 0xf0000,
+    EXCEPTION_STACK = 0xf2000,
+    EXCEPTION_STACK_SIZE = 0x4000,
     STUBS = 0xf8000,
     MOUSE_STUB = STUBS + 64,
+    EXCEPTION_RETURN = STUBS + 0xf0,
     MOUSE_CALL = STUBS + 0x200, // Arguments for the stub
     IMAGE_DELTA = 0x1000000,
     IMAGE_SIZE = 0x140000, // Up to the data
@@ -28,6 +31,10 @@ enum {
     SELECTORS = 256,
     PAGE = 4096,
 };
+
+/* Values of Guest.vector: an interrupt, an exception with its number added,
+   or nothing */
+enum { NO_VECTOR = -1, EXCEPTION = 256, LEAVE_EXCEPTION = 512 };
 
 typedef struct {
     uint32_t base, limit;
@@ -51,6 +58,12 @@ typedef struct {
     uint8_t low;
     bool high_write, high_read, latched;
 } Pit;
+
+/* A joystick with four axes */
+typedef struct {
+    float axes[4]; // From -1 to 1
+    uint64_t start;
+} Gameport;
 
 typedef struct {
     float x, y;                     // In the range below
@@ -83,13 +96,15 @@ typedef struct Guest {
     uint32_t resume;
     unsigned status_reads;
     uint8_t scan, masks[2];
-    Pit pit;
+    Pit pit, timer; // Channels 0 and 2
+    Gameport gameport;
+    uint64_t drawn; // When the game last drew the view of a mission, or 0
     unsigned irqs; // Requested
-    int vector;    // To enter, or -1
+    int vector;    // To enter, or one of those below
     struct {
         uint16_t selector;
         uint32_t offset;
-    } vectors[256];
+    } vectors[256], exceptions[32];
     Selector selectors[SELECTORS];
     DosBlock blocks[64];
     HeapBlock heap[256];
@@ -116,7 +131,16 @@ int guest_run(Guest *g, const char *path, const char *arguments);
 void guest_key(Guest *g, unsigned scan, bool down);
 /* In pixels of the game's picture */
 void guest_mouse_move(Guest *g, float dx, float dy);
+/* In the range that the game has set */
+void guest_mouse_position(Guest *g, float *x, float *y);
+void guest_mouse_place(Guest *g, float x, float y);
 void guest_mouse_button(Guest *g, unsigned button, bool down);
+/* Axes of the joystick, from -1 to 1 */
+void guest_joystick(Guest *g, float x, float y);
+/* Whether the player controls the suit. Needs the lock. */
+bool guest_in_mission(const Guest *g);
+/* Whether a mission is on the screen, but does not run */
+bool guest_paused(const Guest *g);
 void guest_quit(Guest *g);
 void guest_stop(Guest *g, int result);
 /* Host address of size bytes at a guest address, or a null pointer. */
