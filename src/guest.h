@@ -52,7 +52,7 @@ typedef struct {
 } Pit;
 
 typedef struct {
-    int x, y;                       // In the range below
+    float x, y;                     // In the range below
     int min_x, max_x, min_y, max_y; // Set by the game
     float dx, dy;                   // Movement not yet reported, in mickeys
     unsigned buttons;
@@ -112,6 +112,7 @@ void guest_destroy(Guest *g);
 int guest_run(Guest *g, const char *path, const char *arguments);
 /* Thread-safe. A code above 255 has the prefix E0. */
 void guest_key(Guest *g, unsigned scan, bool down);
+/* In pixels of the game's picture */
 void guest_mouse_move(Guest *g, float dx, float dy);
 void guest_mouse_button(Guest *g, unsigned button, bool down);
 void guest_quit(Guest *g);

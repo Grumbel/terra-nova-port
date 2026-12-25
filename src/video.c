@@ -148,6 +148,21 @@ static bool vesa(Guest *g, Regs *r)
     case 0x08: // The DAC keeps 6 bits.
         set_low(&r->ebx, 0x600);
         return true;
+    case 0x09: { // Palette entries with blue, green, red and a spare byte
+        unsigned function = bx & 0x7f;
+        if (function > 1 || dx + cx > 256 ||
+            !(p = guest_pointer(g, r, r->es, r->edi, cx * 4)))
+            return false;
+        for (unsigned i = 0; i < cx; i++)
+            for (unsigned c = 0; c < 3; c++) {
+                uint8_t *entry = &v->dac[(dx + i) * 3 + c];
+                if (function)
+                    p[4 * i + 2 - c] = *entry;
+                else
+                    *entry = p[4 * i + 2 - c] & 63;
+            }
+        return true;
+    }
     default:
         return false;
     }
@@ -197,7 +212,7 @@ bool video_int(Guest *g, Regs *r)
         return true;
     case 0x4f: {
         bool ok = vesa(g, r);
-        if (g->trace && al != 5 && al != 7)
+        if (g->trace && al != 5 && al != 7 && (al != 9 || !ok))
             fprintf(stderr, "VESA %02x: %s\n", al, ok ? "ok" : "refused");
         set_low(&r->eax, ok ? 0x004f : 0x014f);
         return true;

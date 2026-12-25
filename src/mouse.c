@@ -91,6 +91,9 @@ bool mouse_int(Guest *g, Regs *r)
         known = false;
     }
     SDL_UnlockMutex(g->lock);
+    unsigned function = r->eax & 0xffff;
+    if (g->trace && (function == 4 || function == 7 || function == 8 || function == 0x0f))
+        fprintf(stderr, "mouse %x: %d %d\n", function, cx, dx);
     return known;
 }
 
@@ -100,8 +103,12 @@ void guest_mouse_move(Guest *g, float dx, float dy)
     SDL_LockMutex(g->lock);
     m->dx += dx;
     m->dy += dy;
-    m->x = SDL_clamp(m->x + (int)dx, m->min_x, m->max_x);
-    m->y = SDL_clamp(m->y + (int)dy, m->min_y, m->max_y);
+    // The game asks for a finer range than it has pixels.
+    int width = SDL_max(g->video.width, 1), height = SDL_max(g->video.height, 1);
+    m->x += dx * (m->max_x - m->min_x + 1) / width;
+    m->y += dy * (m->max_y - m->min_y + 1) / height;
+    m->x = SDL_clamp(m->x, m->min_x, m->max_x);
+    m->y = SDL_clamp(m->y, m->min_y, m->max_y);
     m->events |= 1;
     SDL_UnlockMutex(g->lock);
 }
