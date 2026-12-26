@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com>
 """Check stereo, head pointing and the port menu on Coastline without a headset."""
 import argparse
+import concurrent.futures
 import pathlib
 import subprocess
 import tempfile
@@ -78,7 +79,23 @@ exercise = """30100 look 0 -18
 37100 look 0 -18
 37700 left {work}/large-left.png
 37700 right {work}/large-right.png
-37800 quit
+37800 pad 6
+37950 pad 12
+38100 pad 12
+38250 pad 12
+38400 pad 12
+38550 pad 0
+38700 pad 12
+38850 pad 12
+{shrink}
+40000 pad 6
+40100 look 0 0
+40900 left {work}/small-left.png
+40900 right {work}/small-right.png
+41000 look 0 -29
+41600 left {work}/small-aim.png
+42200 left {work}/small-map.png
+42300 quit
 """
 
 
@@ -91,7 +108,7 @@ def check(work, suit, helmets):
     # 10 m shifts by 3.4 pixels and a display at 1 m by 34 pixels.
     def separation(left, right, name, x, y, w, h, near, far):
         patch = left[y:y+h, x:x+w]
-        errors = [np.abs(patch - right[y:y+h, x-d:x+w-d]).mean() for d in range(60)]
+        errors = [np.abs(patch - right[y:y+h, x-d:x+w-d]).mean() for d in range(min(x + 1, 100))]
         shift = np.argmin(errors)
         if not near <= shift <= far or errors[shift] > errors[0] * 0.7:
             raise SystemExit(f"Unexpected stereo separation for {name} ({shift} pixels)")
@@ -160,6 +177,17 @@ def check(work, suit, helmets):
     separation(read("large-left"), read("large-right"), "scaled terrain",
                260, 425, 145, 25, 2, 4)
 
+    # Halving the cockpit doubles the disparity of the displays, but the
+    # sight stays at 10 m. The head still points at the middle of the map.
+    small = read("small-left"), read("small-right")
+    separation(*small, "small compass", 480, 160, 355, 86, 62, 74)
+    # Follow the red crosshair, as the ground around it is much farther away.
+    marks = [np.where((p[440:520, 600:680, 0] > 200) & (p[440:520, 600:680, 1] < 60))[1]
+             for p in small]
+    if min(map(len, marks)) < 20 or not 2 <= marks[0].mean() - marks[1].mean() <= 5:
+        raise SystemExit("The sight moved with the size of the cockpit")
+    cursor("small-map", 0, 672, 8)
+
     # The row of blue lamps sits farther back than the pads.
     separation(*back, "rear lights", 545, 196, 230, 62, 31, 35)
     print("ok: terrain, sight, instruments, cameras, head pointer, port menu and rear helmet")
@@ -171,17 +199,29 @@ def main():
     parser.add_argument("game")
     args = parser.parse_args()
     increase = "\n".join(f"{34800+i*180} pad 14" for i in range(10))
+    shrink = "\n".join(f"{39000+i*180} pad 13" for i in range(5))
+
+    def play(suit, offset, work):
+        path = pathlib.Path(work) / "cockpit.txt"
+        outfit = choose_suit.format(offset=offset) if offset else "24000 move 0 -15"
+        script = mission + displays + (exercise if not offset else "30100 quit\n")
+        path.write_text(script.format(work=work, outfit=outfit, increase=increase,
+                                      shrink=shrink))
+        subprocess.run([args.program, "--headless", "--vr", "--saves", work,
+                        "--config-dir", work, "--script", path, args.game], check=True,
+                       timeout=180)
+
+    suits = {"standard": 0, "scout": 14, "heavy": 28}
     helmets = {}
-    for suit, offset in [("standard", 0), ("scout", 14), ("heavy", 28)]:
-        with tempfile.TemporaryDirectory() as work:
-            path = pathlib.Path(work) / "cockpit.txt"
-            outfit = choose_suit.format(offset=offset) if offset else "24000 move 0 -15"
-            script = mission + displays + (exercise if not offset else "30100 quit\n")
-            path.write_text(script.format(work=work, outfit=outfit, increase=increase))
-            subprocess.run([args.program, "--headless", "--vr", "--saves", work,
-                            "--config-dir", work, "--script", path, args.game], check=True,
-                           timeout=180)
-            check(path.parent, suit, helmets)
+    with tempfile.TemporaryDirectory() as root, concurrent.futures.ThreadPoolExecutor() as pool:
+        work = {suit: pathlib.Path(root) / suit for suit in suits}
+        for path in work.values():
+            path.mkdir()
+        runs = [pool.submit(play, suit, suits[suit], work[suit]) for suit in suits]
+        for run in runs:
+            run.result()
+        for suit in suits:
+            check(work[suit], suit, helmets)
 
 
 if __name__ == "__main__":

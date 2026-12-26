@@ -148,7 +148,8 @@ static void shot(void *user, const char *path, int eye)
         SDL_zeroa(head.position);
         if (h->headset)
             vr_head_pointer(&h->input, &head);
-        stereo_draw(&h->guest.capture, &view, width, height, h->input.menu.settings[SCALE] / 100.f);
+        const int *s = h->input.menu.settings;
+        stereo_draw(&h->guest.capture, &view, width, height, s[SCALE] / 100.f, s[COCKPIT] / 100.f);
         menu_draw(&h->input, width, height, &view);
     } else {
         render_draw(&h->guest.capture, width, height);

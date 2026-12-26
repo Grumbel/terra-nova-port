@@ -19,6 +19,7 @@ static const struct {
     [CURSOR] = {"cursor-speed", 80, 10, 200, 10},
     [POINTER] = {"vr-pointer", POINTER_HEAD, POINTER_HEAD, POINTER_MANUAL, 1},
     [SCALE] = {"world-size", 100, 50, 300, 10},
+    [COCKPIT] = {"cockpit-size", 100, 20, 150, 10},
 };
 
 static void apply(Input *in)

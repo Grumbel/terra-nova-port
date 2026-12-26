@@ -70,6 +70,7 @@ static const char *const labels[] = {
     [CURSOR] = "Cursor speed",
     [POINTER] = "Aim with",
     [SCALE] = "World size",
+    [COCKPIT] = "Cockpit size",
     [TOPIC] = "Topic",
 };
 
@@ -80,7 +81,7 @@ static const char *const hints[][2] = {
     [GRAPHICS] = {"Choose the original or", "enhanced 3D view."},
     [SOUND] = {"Set music and effects", "volume separately."},
     [CONTROLS] = {"Adjust both sticks and", "the speed of the cursor."},
-    [HEADSET] = {"Adjust aim and the size", "of the world in VR."},
+    [HEADSET] = {"Adjust aim and the size", "of world and cockpit."},
     [OPTIONS] = {"Send O to open or close", "the game's own options."},
     [HELP] = {"Keys, squad orders,", "displays and saving."},
     [QUIT] = {"Exit to the desktop.", "Unsaved progress is lost."},
@@ -91,6 +92,7 @@ static const char *const hints[][2] = {
     [TURN] = {"Horizontal response of", "the right stick."},
     [CURSOR] = {"100% moves one screen", "width per second."},
     [SCALE] = {"100% is six metres per", "terrain cell."},
+    [COCKPIT] = {"Lower values fit more", "like a helmet."},
     [POINTER] = {"Manual uses the mouse", "or gamepad to aim."},
     [RECENTER] = {"Face forward, then", "select to set the center."},
     [RESET] = {"Restore the four gamepad", "settings above."},

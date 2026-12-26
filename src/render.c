@@ -943,10 +943,10 @@ void render_texture(GLuint texture, const float corners[4][4])
     glUseProgram(r.copy);
     glUniform4fv(at(r.copy, "corners"), 4, corners[0]);
     glBindVertexArray(r.plain_array);
-    render_draw_panel(r.copy, texture, GL_TRIANGLE_STRIP, 4);
+    render_draw_panel(r.copy, texture, GL_TRIANGLE_STRIP, 0, 4);
 }
 
-void render_draw_panel(GLuint program, GLuint texture, GLenum mode, int count)
+void render_draw_panel(GLuint program, GLuint texture, GLenum mode, int first, int count)
 {
     glUniform1i(at(program, "panel"), UNIT_PIXELS);
     glUniform1i(at(program, "cursor"), UNIT_CURSOR);
@@ -956,7 +956,7 @@ void render_draw_panel(GLuint program, GLuint texture, GLenum mode, int count)
     bind(UNIT_PIXELS, GL_TEXTURE_2D, texture);
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-    glDrawArrays(mode, 0, count);
+    glDrawArrays(mode, first, count);
     set_blending();
     glDisable(GL_BLEND);
 }

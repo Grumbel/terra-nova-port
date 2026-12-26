@@ -82,14 +82,15 @@ typedef struct {
 static struct {
     GLuint program, array, buffer;
     Vertex *vertices;
-    int count;
+    int count, sight; // The vertices of the sight come first.
     const Helmet *helmet;
     bool ready;
 } mesh;
 
-bool cockpit_point(const float origin[3], const float direction[3], float *x, float *y)
+bool cockpit_point(const float origin[3], const float direction[3], float size, float *x, float *y)
 {
-    Vec o = {1000 * origin[0], 1000 * origin[1], 1000 * origin[2]};
+    float k = 1000 / size;
+    Vec o = {k * origin[0], k * origin[1], k * origin[2]};
     Vec ray = {direction[0], direction[1], direction[2]};
     float nearest = INFINITY;
     for (unsigned i = 0; i < INSTRUMENTS; i++) {
@@ -391,6 +392,7 @@ static void build(const Scene *s, float distance, float pixel, float aspect)
     float w = pixel * 1000, h = w * aspect;
     Vec corner = {-(s->left + s->width / 2.f) * w, (s->top + s->height / 2.f) * h, 1000 * distance};
     sight(plane(corner, 0, 0), w, h);
+    mesh.sight = mesh.count;
     surround();
     cap(1);
     cap(-1);
@@ -449,16 +451,21 @@ void cockpit_quit(void)
     memset(&mesh, 0, sizeof mesh);
 }
 
-void cockpit_draw(const Eye *eye, const float window[4], GLuint panel)
+void cockpit_draw(const Eye *eye, const float window[4], GLuint panel, float size)
 {
     GLuint p = mesh.program;
     glUseProgram(p);
-    glUniform3fv(glGetUniformLocation(p, "origin"), 1, eye->position);
     glUniformMatrix3fv(glGetUniformLocation(p, "axes"), 1, GL_FALSE, eye->axes[0]);
     glUniform4fv(glGetUniformLocation(p, "window"), 1, window);
     glBindVertexArray(mesh.array);
     glClear(GL_DEPTH_BUFFER_BIT);
     glEnable(GL_DEPTH_TEST);
-    render_draw_panel(p, panel, GL_TRIANGLES, mesh.count);
+    GLint origin = glGetUniformLocation(p, "origin");
+    const float *e = eye->position;
+    glUniform3fv(origin, 1, e);
+    render_draw_panel(p, panel, GL_TRIANGLES, 0, mesh.sight);
+    // Moving the eye instead of the helmet also scales the near plane.
+    glUniform3f(origin, e[0] / size, e[1] / size, e[2] / size);
+    render_draw_panel(p, panel, GL_TRIANGLES, mesh.sight, mesh.count - mesh.sight);
     glDisable(GL_DEPTH_TEST);
 }

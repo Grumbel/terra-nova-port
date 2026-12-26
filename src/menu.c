@@ -80,6 +80,7 @@ static void page(Input *in, MenuItem next)
     case HEADSET:
         m->items[m->count++] = POINTER;
         m->items[m->count++] = SCALE;
+        m->items[m->count++] = COCKPIT;
         if (vr_active())
             m->items[m->count++] = RECENTER;
         break;

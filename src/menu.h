@@ -17,6 +17,7 @@ typedef enum {
     CURSOR,
     POINTER,
     SCALE,
+    COCKPIT,
     SETTING_COUNT,
     MAIN,
     SAVE,

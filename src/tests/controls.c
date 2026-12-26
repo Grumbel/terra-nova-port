@@ -115,6 +115,9 @@ static void check_menu(Input *in)
     tap(in, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
     tap(in, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
     assert(m->settings[SCALE] == 110);
+    tap(in, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    tap(in, SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+    assert(m->settings[COCKPIT] == 90);
     tap(in, SDL_GAMEPAD_BUTTON_GUIDE);
     assert(!m->open && g->key_write == keys);
 }

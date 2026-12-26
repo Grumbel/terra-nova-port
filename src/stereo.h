@@ -14,15 +14,16 @@ typedef struct {
 Eye stereo_head(const Eye eyes[2]);
 /* Take the newest frame, and tell the game what the head can see. */
 void stereo_update(Capture *c, const Eye eyes[2], const Eye *head);
-/* Into the current framebuffer */
-void stereo_draw(Capture *c, const Eye *eye, int width, int height, float scale);
+/* Into the current framebuffer, with the sizes of the world and the cockpit */
+void stereo_draw(Capture *c, const Eye *eye, int width, int height, float scale, float cockpit);
 /* The port menu on a fixed screen in the room. */
 void stereo_overlay(const Eye *eye, GLuint texture, float aspect);
 /* From the eye image to the port menu, as fractions from the top left. */
 bool stereo_overlay_point(const Eye *eye, float aspect, float *x, float *y);
 /* Map a ray through an instrument or the sight back to the original picture,
    as fractions from the top left. */
-bool stereo_point(const float origin[3], const float direction[3], float *x, float *y);
+bool stereo_point(const float origin[3], const float direction[3], float cockpit, float *x,
+                  float *y);
 /* For headless scripts. Prepare the left (-1) or right (+1) eye at the last look. */
 Eye stereo_preview(Capture *c, int side);
 /* Discard motion interpolation and panel placement after loading. */

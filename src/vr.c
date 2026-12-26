@@ -536,18 +536,18 @@ static void axes_of(XrQuaternionf q, float axes[3][3])
     memcpy(axes, m, sizeof m);
 }
 
-static bool hit(const Eye *pose, float *x, float *y)
+static bool hit(const Input *input, const Eye *pose, float *x, float *y)
 {
     const float *back = pose->axes[2];
     const float direction[3] = {-back[0], -back[1], -back[2]};
-    return stereo_point(pose->position, direction, x, y);
+    return stereo_point(pose->position, direction, input->menu.settings[COCKPIT] / 100.f, x, y);
 }
 
 void vr_head_pointer(Input *input, const Eye *head)
 {
     float x, y;
     if (SDL_GetAtomicInt(&input->menu.paused) || input->menu.settings[POINTER] != POINTER_HEAD ||
-        !hit(head, &x, &y))
+        !hit(input, head, &x, &y))
         return;
     Guest *g = input->guest;
     SDL_LockMutex(g->lock);
@@ -570,7 +570,7 @@ static void hand_pointer(XrTime time)
     Eye hand = {.position = {at.pose.position.x, at.pose.position.y, at.pose.position.z}};
     axes_of(at.pose.orientation, hand.axes);
     float x, y;
-    if (!hit(&hand, &x, &y) ||
+    if (!hit(vr.input, &hand, &x, &y) ||
         (SDL_fabsf(x - vr.point[0]) < 0.001f && SDL_fabsf(y - vr.point[1]) < 0.0015f))
         return;
     vr.point[0] = x;
@@ -676,9 +676,9 @@ static bool draw_eye(const Surface *s, const Eye *eye)
         !check(xrWaitSwapchainImage(s->swapchain, &wait), "No picture"))
         return false;
     glBindFramebuffer(GL_FRAMEBUFFER, s->samples);
-    stereo_draw(&vr.guest->capture, eye, s->width, s->height,
-                vr.input->menu.settings[SCALE] / 100.f);
     Menu *menu = &vr.input->menu;
+    stereo_draw(&vr.guest->capture, eye, s->width, s->height, menu->settings[SCALE] / 100.f,
+                menu->settings[COCKPIT] / 100.f);
     if (s == &vr.surfaces[LEFT] && menu->open && menu->page == SAVE && !menu->pictured) {
         copy(s->samples, s->joined, s);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, s->joined);

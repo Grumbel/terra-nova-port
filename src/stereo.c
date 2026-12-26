@@ -257,7 +257,7 @@ bool stereo_overlay_point(const Eye *eye, float aspect, float *x, float *y)
     return *x >= 0 && *x <= 1 && *y >= 0 && *y <= 1;
 }
 
-void stereo_draw(Capture *c, const Eye *eye, int width, int height, float scale)
+void stereo_draw(Capture *c, const Eye *eye, int width, int height, float scale, float cockpit)
 {
     float window[4];
     projection(eye, window);
@@ -273,19 +273,20 @@ void stereo_draw(Capture *c, const Eye *eye, int width, int height, float scale)
         to_suit(eye->position, local.position);
         for (int i = 0; i < 3; i++)
             to_suit(eye->axes[i], local.axes[i]);
-        cockpit_draw(&local, window, st.panel);
+        cockpit_draw(&local, window, st.panel, cockpit);
         return;
     }
     panel(eye, window, st.panel, st.corner, st.across, st.down);
 }
 
-bool stereo_point(const float origin[3], const float direction[3], float *x, float *y)
+bool stereo_point(const float origin[3], const float direction[3], float cockpit, float *x,
+                  float *y)
 {
     if (st.helmet) {
         float from[3], ray[3];
         to_suit(origin, from);
         to_suit(direction, ray);
-        if (cockpit_point(from, ray, x, y))
+        if (cockpit_point(from, ray, cockpit, x, y))
             return true;
     }
     const float *a = st.across, *d = st.down, margin = 0.15f;

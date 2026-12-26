@@ -231,6 +231,11 @@ can focus on the text.
   the room at z = −1.5 m. Recentering moves the room and the menu
   together. The world size setting scales the metres per
   cell, leaving the headset poses and projection angles intact.
+- The cockpit size setting scales the helmet around the origin of the room.
+  From there every part keeps its angular size, but the stereo separation
+  and the effect of leaning grow as the helmet shrinks. Drawing and
+  pointing divide the eye or controller position by the size, so the mesh
+  stays the same. The sight is drawn first with the true position.
 - The game draws the mouse bitmap (`2320a8`) at `be5e0`, after saving
   the covered pixels in the record at `2320f4`. `be6e8` puts them back.
   Capture both with the frame. If the visible pixels match the sprite,
@@ -256,7 +261,7 @@ mouse on each eye capture. Two poses at the same script time exercise
 cursor movement without advancing the game.
 Run `python3 tests/cockpit.py PROGRAM GAME-DIRECTORY`
 in the development shell to check separation in all three suits, cameras,
-aim and the menu.
+aim, the menu and both size settings.
 
 ## Checked
 

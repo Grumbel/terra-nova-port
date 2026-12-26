@@ -116,8 +116,10 @@ keyboard, cockpit, squad orders and saving.
 - **Controls** adjusts turning, vertical look, stick dead zone and cursor
   speed. At 100% the cursor can travel one screen width per second.
 - **Headset** lets you recenter while facing forward, choose how to aim
-  and set world size. At 100% each terrain cell spans six metres. The
-  helmet and menu stay the same size.
+  and set the sizes of the world and the cockpit. At 100% each terrain
+  cell spans six metres and the displays sit about a metre away. Lower
+  **Cockpit size** for a suit that fits more like a helmet. The sight
+  and menu stay the same size.
 
 Menu changes are saved immediately. Command-line overrides and window
 shortcuts apply to the current run.

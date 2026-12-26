@@ -34,4 +34,4 @@ extern const char render_panel_source[];
    left, top right */
 void render_texture(GLuint texture, const float corners[4][4]);
 /* Draw the current vertex array with the premultiplied panel texture. */
-void render_draw_panel(GLuint program, GLuint texture, GLenum mode, int count);
+void render_draw_panel(GLuint program, GLuint texture, GLenum mode, int first, int count);
