@@ -58,6 +58,8 @@
               pkgs.libx11
               pkgs.openxr-loader
               pkgs.fluidsynth
+              pkgs.zstd
+              pkgs.zlib
               unicorn
             ];
             makeFlags = [ "PREFIX=$(out)" ];

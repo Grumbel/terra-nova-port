@@ -24,8 +24,6 @@ typedef struct {
 } Video;
 
 struct Guest;
-bool video_init(Video *v);
-void video_destroy(Video *v);
 bool video_int(struct Guest *g, Regs *r);
 uint8_t video_in(Video *v, unsigned port);
 void video_out(Video *v, unsigned port, uint8_t value);

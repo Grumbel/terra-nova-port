@@ -312,8 +312,13 @@ Eye stereo_preview(Capture *c, int side)
     return eye;
 }
 
+void stereo_reset(void)
+{
+    SDL_zero(st);
+}
+
 void stereo_quit(void)
 {
     cockpit_quit();
-    memset(&st, 0, sizeof st);
+    stereo_reset();
 }

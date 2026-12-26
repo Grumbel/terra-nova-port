@@ -47,6 +47,8 @@ const int menu_topics = SDL_arraysize(help);
 static const char *const labels[] = {
     [MAIN] = "PORT MENU",
     [CONTINUE] = "Continue",
+    [SAVE] = "Save",
+    [LOAD] = "Load",
     [GRAPHICS] = "Graphics",
     [SOUND] = "Sound",
     [CONTROLS] = "Controls",
@@ -73,6 +75,8 @@ static const char *const labels[] = {
 
 static const char *const hints[][2] = {
     [CONTINUE] = {"Return to Terra Nova.", "Start or F12 also resumes."},
+    [SAVE] = {"Save the current moment."},
+    [LOAD] = {"Resume a saved moment."},
     [GRAPHICS] = {"Choose the original or", "enhanced 3D view."},
     [SOUND] = {"Set music and effects", "volume separately."},
     [CONTROLS] = {"Adjust both sticks and", "the speed of the cursor."},
@@ -150,7 +154,7 @@ static void value_text(Input *in, MenuItem item, char out[24])
         return;
     }
     if (item >= SETTING_COUNT) {
-        SDL_strlcpy(out, item >= GRAPHICS && item <= HELP ? ">" : "", 24);
+        SDL_strlcpy(out, item >= SAVE && item <= HELP ? ">" : "", 24);
         return;
     }
     int value = menu_value(in, item);
@@ -200,20 +204,68 @@ static void panel(Input *in, SDL_Renderer *r)
         bool active = m->row == i;
         if (active)
             box(r, MENU_X + 5, y, MENU_RIGHT - MENU_X - 10, ROW_HEIGHT - 2, GOLD);
-        text(r, MENU_X + 12, y + 7, active ? INK : WHITE, labels[item]);
+        text(r, MENU_X + 12, y + 5, active ? INK : WHITE, labels[item]);
         char value[24];
         value_text(in, item, value);
-        text(r, MENU_RIGHT - 12 - (int)strlen(value) * 8, y + 7, active ? INK : AQUA, value);
+        text(r, MENU_RIGHT - 12 - (int)strlen(value) * 8, y + 5, active ? INK : AQUA, value);
     }
     if (m->page == HELP) {
         box(r, MENU_X + 8, 137, MENU_RIGHT - MENU_X - 16, 1, LINE);
         for (int i = 0; i < 11 && help[m->topic].lines[i]; i++)
             text(r, MENU_X + 12, 146 + i * 14, WHITE, help[m->topic].lines[i]);
-    } else {
+    } else if (m->count <= 9) {
         MenuItem item = m->items[m->row];
         box(r, MENU_X + 8, 274, MENU_RIGHT - MENU_X - 16, 1, LINE);
         for (int i = 0; i < 2 && hints[item][i]; i++)
             center(r, 282 + i * 12, MUTED, hints[item][i]);
+    }
+}
+
+static void slots(Input *in, SDL_Renderer *r)
+{
+    Menu *m = &in->menu;
+    box(r, 24, 58, 432, 249, PANEL);
+    box(r, 24, 58, 432, 2, GOLD);
+    text(r, 36, 68, GOLD, m->page == SAVE ? "SAVE" : "LOAD");
+    text(r, 280, 68, AQUA, "PREVIEW");
+    box(r, 32, 82, 416, 1, LINE);
+    if (!m->slot_count)
+        text(r, 280, 144, MUTED, "No savestates yet");
+    for (int i = 0; i < SLOT_ROWS && i + m->first < m->count; i++) {
+        int row = m->first + i, y = FIRST_ROW + i * ROW_HEIGHT;
+        const Slot *slot = menu_slot(m, row);
+        const char *label = slot ? slot->label : row == m->count - 1 ? "Back" : "New save";
+        bool active = m->row == row;
+        if (active)
+            box(r, SLOT_LEFT, y, SLOT_RIGHT - SLOT_LEFT, ROW_HEIGHT - 2, GOLD);
+        char line[27];
+        SDL_strlcpy(line, label, sizeof line);
+        text(r, SLOT_LEFT + 6, y + 5, active ? INK : WHITE, line);
+    }
+    const Slot *slot = menu_slot(m, m->row);
+    if (slot) {
+        char path[STATE_PATH], line[32];
+        state_path(path, in->guest->dos.saves, slot->number);
+        Preview preview;
+        if (state_preview(path, &preview)) {
+            SDL_Surface *surface = SDL_CreateSurfaceFrom(
+                PREVIEW_W, PREVIEW_H, SDL_PIXELFORMAT_RGB24, preview.rgb, PREVIEW_W * 3);
+            SDL_Texture *image = surface ? SDL_CreateTextureFromSurface(r, surface) : NULL;
+            if (image) {
+                box(r, 279, 90, 162, 122, LINE);
+                SDL_RenderTexture(r, image, NULL, &(SDL_FRect){280, 91, PREVIEW_W, PREVIEW_H});
+                SDL_DestroyTexture(image);
+            }
+            SDL_DestroySurface(surface);
+        } else
+            text(r, 280, 144, MUTED, "Preview unavailable");
+        snprintf(line, sizeof line, "STATE %03u", slot->number);
+        text(r, 280, 223, AQUA, line);
+    }
+    if (m->count > SLOT_ROWS) {
+        char line[40];
+        snprintf(line, sizeof line, "%d / %d", m->row + 1, m->count);
+        text(r, 38, 291, MUTED, line);
     }
 }
 
@@ -253,12 +305,19 @@ static bool paint(Input *in)
         box(r, 134 + i * 6, 16, 3, 10, AQUA);
         box(r, 331 + i * 6, 16, 3, 10, AQUA);
     }
-    legend(r, 7, "MOVEMENT", suit);
-    legend(r, 361, "COMBAT", combat);
-    panel(in, r);
+    if (in->menu.page == SAVE || in->menu.page == LOAD)
+        slots(in, r);
+    else {
+        legend(r, 7, "MOVEMENT", suit);
+        legend(r, 361, "COMBAT", combat);
+        panel(in, r);
+    }
     box(r, 7, 314, 466, 30, INK);
     if (*in->menu.message)
         center(r, 325, GOLD, in->menu.message);
+    else if (menu_slot(&in->menu, in->menu.row) &&
+             (in->menu.page == SAVE || in->menu.page == LOAD))
+        center(r, 325, AQUA, "X/Del Remove   A/Enter Select   B/Esc Back");
     else
         center(r, 325, AQUA, "Up/Down Move  Left/Right Set  A/Enter Select  B/Esc Back");
     SDL_DestroyRenderer(r);
@@ -275,6 +334,25 @@ static bool paint(Input *in)
     return true;
 }
 
+/* Read the clean game image once, before drawing the Save page. */
+void menu_picture(Menu *m, int width, int height)
+{
+    if (!m->open || m->page != SAVE || m->pictured)
+        return;
+    int w = SDL_min(width, height * 4 / 3), h = SDL_min(height, width * 3 / 4);
+    SDL_Surface *pixels = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_RGBA32);
+    if (!pixels)
+        return;
+    glReadPixels((width - w) / 2, (height - h) / 2, w, h, GL_RGBA, GL_UNSIGNED_BYTE,
+                 pixels->pixels);
+    SDL_Surface *out = SDL_CreateSurfaceFrom(PREVIEW_W, PREVIEW_H, SDL_PIXELFORMAT_RGB24,
+                                             m->picture.rgb, PREVIEW_W * 3);
+    m->pictured = out && SDL_FlipSurface(pixels, SDL_FLIP_VERTICAL) &&
+                  SDL_BlitSurfaceScaled(pixels, NULL, out, NULL, SDL_SCALEMODE_LINEAR);
+    SDL_DestroySurface(out);
+    SDL_DestroySurface(pixels);
+}
+
 float menu_scale(int width, int height)
 {
     float scale = SDL_min((float)width / MENU_W, (float)height / MENU_H);
@@ -285,6 +363,8 @@ void menu_draw(Input *in, int width, int height, const Eye *head, const Eye *eye
 {
     if (!in->menu.open || width <= 0 || height <= 0)
         return;
+    if (!eye)
+        menu_picture(&in->menu, width, height);
     if (in->menu.dirty || !texture) {
         if (!paint(in)) {
             fprintf(stderr, "Port menu: %s\n", SDL_GetError());

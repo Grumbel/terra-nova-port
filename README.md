@@ -27,6 +27,7 @@ The description may stay empty.
 - `--vr` plays with a headset, see below.
 - `--original` starts with the 3D view as the game draws it. Alt+O switches.
 - `--saves DIR`, `--cd FILE` and `--soundfont FILE` choose other files.
+- `--load-state FILE` resumes a savestate at startup.
 - `--config-dir DIR` chooses the directory for port settings.
 - `--show-paths` prints the startup paths and their sources without starting the game.
 - `--help` lists the rest. Arguments after `--` go to the game.
@@ -104,7 +105,8 @@ goes back. With the mouse, click a row or its arrows and right-click to
 go back. The two columns show the main suit controls. **Help** has more
 pages for the keyboard, cockpit, squad orders and saving.
 
-- **Graphics** switches the desktop 3D view between enhanced and original.
+- **Save** and **Load** take you to the savestates below.
+- **Graphics** switches full screen and the desktop 3D view.
 - **Sound** adjusts effects, speech and MIDI music when available.
 - **Controls** adjusts turning, vertical look, stick dead zone and cursor
   speed. At 100% the cursor can travel one screen width per second.
@@ -114,6 +116,23 @@ pages for the keyboard, cockpit, squad orders and saving.
 
 Menu changes are saved immediately. Command-line overrides and window
 shortcuts apply to the current run.
+
+## Savestates
+
+Press **F12** or **Start**, then choose **Save** and **New save**. You can
+save during a mission. **Load** lists the newest states first and shows
+a picture of the selected one. Select an existing state twice under
+**Save** to replace it. Press **Delete** or the west face button (X on
+Xbox) twice to remove one. F9 still controls the squad map layer.
+
+States live in `savestates/state-001.sav`, `state-002.sav` and so on
+under the save directory. A mission state on Coastline took about 2 MiB
+with compression. Size varies with the assets in memory.
+
+Loading restores the emulated machine. It leaves files the game wrote
+on disk alone, including settings and games saved in the locker.
+Keep the same game installation and save directory available. The port
+checks the executable and state format before loading.
 
 ## Limits
 

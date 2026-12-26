@@ -5,6 +5,7 @@
 #include "dos.h"
 #include "regs.h"
 #include "sound.h"
+#include "state.h"
 #include "video.h"
 #include <SDL3/SDL.h>
 #include <unicorn/unicorn.h>
@@ -35,7 +36,7 @@ enum {
 
 /* Values of Guest.vector: an interrupt, an exception with its number added,
    only a jump to Guest.resume, or nothing */
-enum { NO_VECTOR = -1, EXCEPTION = 256, LEAVE_EXCEPTION = 512, JUMP };
+enum { NO_VECTOR = -1, EXCEPTION = 256, LEAVE_EXCEPTION = 512, JUMP, RETRACE };
 
 typedef struct {
     uint32_t base, limit;
@@ -85,6 +86,7 @@ typedef struct Guest {
     Video video;
     Capture capture;
     Sound sound;
+    uint32_t program_crc;
     bool trace;
     uint8_t *operands; // Width at each patched operand, high bit set by Unicorn
     bool virtual_clock;
@@ -165,3 +167,13 @@ uint16_t dos_resize(Guest *g, uint16_t segment, uint16_t paragraphs);
 bool mouse_int(Guest *g, Regs *r);
 /* Prepare a call of the game's function. Returns false if nothing happened. */
 bool mouse_event(Guest *g);
+
+/* At retrace, between calls to uc_emu_start. */
+uc_err guest_cpu(Guest *machine, Guest *host);
+bool guest_state(State *s, Guest *g);
+bool dos_state(State *s, Dos *dos, const Sound *sound);
+bool video_state(State *s, Video *v);
+bool sound_state(State *s, Sound *sound);
+void sound_restore(Sound *sound);
+bool capture_state(State *s, Guest *g);
+void capture_reset(Guest *g);

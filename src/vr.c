@@ -676,6 +676,13 @@ static bool draw_eye(const Surface *s, const Eye *head, const Eye *eye)
     glBindFramebuffer(GL_FRAMEBUFFER, s->samples);
     stereo_draw(&vr.guest->capture, eye, s->width, s->height,
                 vr.input->menu.settings[SCALE] / 100.f);
+    Menu *menu = &vr.input->menu;
+    if (s == &vr.surfaces[LEFT] && menu->open && menu->page == SAVE && !menu->pictured) {
+        copy(s->samples, s->joined, s);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, s->joined);
+        menu_picture(menu, s->width, s->height);
+        glBindFramebuffer(GL_FRAMEBUFFER, s->samples);
+    }
     menu_draw(vr.input, s->width, s->height, head, eye);
     copy(s->samples, s->joined, s);
     glBindFramebuffer(GL_FRAMEBUFFER, s->target);

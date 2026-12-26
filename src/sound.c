@@ -179,6 +179,31 @@ static void send_message(Sound *s, const uint8_t *m, uint32_t size)
 {
     int channel = m[0] & 15;
     s->messages++;
+    // Zero means unset for controls and pitch bend.
+    typeof(s->channels[0]) *c = &s->channels[channel];
+    switch (m[0] & 0xf0) {
+    case 0x80:
+        c->velocity[m[1]] = 0;
+        break;
+    case 0x90:
+        c->velocity[m[1]] = m[2];
+        break;
+    case 0xb0:
+        if (m[1] == 120 || m[1] == 123)
+            SDL_zeroa(c->velocity);
+        else if (m[1] == 121) {
+            SDL_zeroa(c->control);
+            c->bend = 0;
+        } else
+            c->control[m[1]] = m[2] + 1;
+        break;
+    case 0xc0:
+        c->program = m[1];
+        break;
+    case 0xe0:
+        c->bend = 1 + (m[1] | m[2] << 7);
+        break;
+    }
     if (!s->synth)
         return;
     switch (m[0] & 0xf0) {
@@ -285,8 +310,11 @@ bool sound_int(Guest *g, Regs *r)
     if (function >= 0x300 && function < 0x307) {
         if (function == 0x306 && digital)
             s->playing = false;
-        if (function == 0x306 && !digital && s->synth)
-            fluid_synth_system_reset(s->synth);
+        if (function == 0x306 && !digital) {
+            SDL_zeroa(s->channels);
+            if (s->synth)
+                fluid_synth_system_reset(s->synth);
+        }
         result = common(d, segment, digital, r);
     } else if (digital) {
         switch (function) {
@@ -323,4 +351,39 @@ bool sound_int(Guest *g, Regs *r)
     }
     set_low(&r->eax, result);
     return true;
+}
+
+bool sound_state(State *s, Sound *sound)
+{
+    FIELD(s, sound->playing);
+    FIELD(s, sound->driver);
+    FIELD(s, sound->rate);
+    FIELD(s, sound->format);
+    FIELD(s, sound->due);
+    FIELD(s, sound->channels);
+    return !s->failed && sound->driver <= RAM_SIZE - DRIVER_SIZE && sound->rate <= 65535 &&
+           sound->format <= 3;
+}
+
+void sound_restore(Sound *s)
+{
+    if (s->samples)
+        SDL_ClearAudioStream(s->samples);
+    if (s->music)
+        SDL_ClearAudioStream(s->music);
+    if (!s->synth)
+        return;
+    fluid_synth_system_reset(s->synth);
+    for (int i = 0; i < 16; i++) {
+        const typeof(s->channels[0]) *c = &s->channels[i];
+        for (int j = 0; j < 128; j++)
+            if (c->control[j])
+                fluid_synth_cc(s->synth, i, j, c->control[j] - 1);
+        fluid_synth_program_change(s->synth, i, c->program);
+        if (c->bend)
+            fluid_synth_pitch_bend(s->synth, i, c->bend - 1);
+        for (int j = 0; j < 128; j++)
+            if (c->velocity[j])
+                fluid_synth_noteon(s->synth, i, j, c->velocity[j]);
+    }
 }

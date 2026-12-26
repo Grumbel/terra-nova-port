@@ -264,8 +264,8 @@ static void open_file(Guest *g, Regs *r, bool new)
         f->copied |= new;
         f->writable = new || (r->eax & 3);
         f->kind = FILE_HOST;
-        strcpy(f->path, path);
     }
+    strcpy(f->path, path);
     if (g->trace)
         fprintf(stderr, "%s %c:%s\n", new ? "create" : "open", 'A' + drive, path);
     r->eax = r->real ? (r->eax & 0xffff0000) | (handle + DOS_FIRST) : (uint32_t)handle + DOS_FIRST;
@@ -673,4 +673,77 @@ bool dos_int(Guest *g, Regs *r)
         return false;
     }
     return true;
+}
+
+/* Only accept paths that resolve() could have produced, including the
+   working directories used as prefixes in subsequent DOS calls. */
+static bool canonical(const Dos *dos, const char *path, size_t size)
+{
+    char absolute[132], checked[128];
+    if (!memchr(path, 0, size))
+        return false;
+    snprintf(absolute, sizeof absolute, "C:/%s", path);
+    return resolve(dos, absolute, checked) == 2 && !strcmp(path, checked);
+}
+
+bool dos_state(State *s, Dos *d, const Sound *sound)
+{
+    FIELD(s, d->drive);
+    FIELD(s, d->cwd);
+    FIELD(s, d->dta);
+    FIELD(s, d->match_count);
+    FIELD(s, d->match_next);
+    if (s->failed || (d->drive != 2 && d->drive != 3) ||
+        !canonical(d, d->cwd[0], sizeof d->cwd[0]) || !canonical(d, d->cwd[1], sizeof d->cwd[1]) ||
+        d->match_next > d->match_count || d->match_count > s->left / sizeof(d->matches[0].name))
+        return false;
+    if (s->loading && d->match_count &&
+        !(d->matches = SDL_calloc(d->match_count, sizeof(DosMatch))))
+        return false;
+    for (size_t i = 0; i < d->match_count; i++) {
+        DosMatch *m = &d->matches[i];
+        FIELD(s, m->name);
+        FIELD(s, m->size);
+        FIELD(s, m->directory);
+        if (!memchr(m->name, 0, sizeof m->name))
+            return false;
+    }
+    for (int i = 0; i < DOS_FILES; i++) {
+        DosFile *f = &d->files[i];
+        FileKind kind = f->kind;
+        FIELD(s, kind);
+        if (kind == FILE_FREE)
+            continue;
+        int64_t offset = f->position;
+        if (!s->loading && kind == FILE_HOST)
+            offset = lseek(f->fd, 0, SEEK_CUR);
+        FIELD(s, f->path);
+        FIELD(s, f->writable);
+        FIELD(s, offset);
+        if (s->failed || offset < 0 || !canonical(d, f->path, sizeof f->path))
+            return false;
+        if (!s->loading)
+            continue;
+        // Never create or truncate a file while preparing a load.
+        if (kind == FILE_HOST) {
+            f->fd = open_host(d, f->path, &f->copied);
+            if (f->fd < 0)
+                return false;
+            f->kind = kind;
+            if (lseek(f->fd, offset, SEEK_SET) != offset)
+                return false;
+        } else {
+            if (offset > UINT32_MAX)
+                return false;
+            f->position = offset;
+            if (kind == FILE_CD) {
+                f->cd = cd_find(d->cd, f->path);
+                if (!f->cd || f->cd->directory)
+                    return false;
+            } else if (kind != FILE_MEMORY || !(f->memory = sound_driver(sound, f->path)))
+                return false;
+            f->kind = kind;
+        }
+    }
+    return !s->failed;
 }

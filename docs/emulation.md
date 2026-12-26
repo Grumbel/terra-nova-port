@@ -17,6 +17,7 @@ In memory they are `IMAGE_DELTA` higher.
 | `sound.c` | The drivers of the Audio Interface Library |
 | `input.c`, `gamepad.c` | Keyboard, mouse and gamepad through SDL |
 | `menu.c`, `menu_draw.c`, `settings.c` | Port menu, controls reference and preferences |
+| `state.c` | Compressed machine states and the menu’s list of saves |
 | `script.c` | Input at given times, for tests |
 
 ## Time
@@ -33,6 +34,30 @@ An interrupt still stops the block before its first instruction.
 The port menu stops the guest at a frame boundary. Only the host and the
 script clock advance until the closing button comes up. This lets a replay
 navigate the menu and take pictures without advancing the simulation.
+
+## Savestates
+
+The block hook stops Unicorn at retrace. The guest thread services the
+menu between calls to `uc_emu_start`, after the timers and sound have
+advanced and before delivering pending interrupts. The next block starts
+at `Guest.resume`. Script time stays monotonic across loads.
+
+Version 1 uses the little-endian 64-bit Linux layouts on both targets.
+The header gives the executable CRC, time, sizes, state CRC and a 160×120
+RGB preview. A separate CRC covers the header and preview. The Zstandard
+frame starts with 64 MiB of RAM and 4 MiB of video memory. Device fields,
+x86 registers, open DOS paths and offsets and the current file search
+follow. Update the module’s state function and bump `STATE_VERSION` when
+the layout changes.
+
+Loading prepares a new CPU, memory mappings and DOS handles before
+retiring the old ones. Capture marks in video memory keep their original
+pixels until the next draw. The port rebuilds scenes from the game and
+starts the MIDI channels again from their saved programs, controls and
+active notes. The synthesizer’s sound envelopes start over.
+
+`tests/play.sh` repeats a walk from a state both in the same process and
+with `--load-state`, comparing the complete compressed payloads.
 
 ## Speed
 

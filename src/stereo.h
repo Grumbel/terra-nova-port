@@ -23,4 +23,6 @@ void stereo_overlay(const Eye *head, const Eye *eye, GLuint texture, float aspec
 bool stereo_point(const float origin[3], const float direction[3], float *x, float *y);
 /* For headless scripts. Prepare the left (-1) or right (+1) eye at the last look. */
 Eye stereo_preview(Capture *c, int side);
+/* Discard motion interpolation and panel placement after loading. */
+void stereo_reset(void);
 void stereo_quit(void);

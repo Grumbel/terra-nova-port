@@ -1,6 +1,7 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
 #pragma once
 #include "stereo.h"
+#include "state.h"
 
 typedef enum { POINTER_HEAD, POINTER_HAND, POINTER_MANUAL } PointerMode;
 
@@ -18,6 +19,8 @@ typedef enum {
     SCALE,
     SETTING_COUNT,
     MAIN,
+    SAVE,
+    LOAD,
     GRAPHICS,
     SOUND,
     CONTROLS,
@@ -29,6 +32,7 @@ typedef enum {
     BACK,
     RESET,
     RECENTER,
+    SLOT,
     TOPIC
 } MenuItem;
 
@@ -42,6 +46,17 @@ typedef struct {
     MenuItem page, items[12];
     int row, count, parent, topic;
     char message[60];
+    Slot *slots;
+    int slot_count, first;
+    unsigned next;
+    SDL_Scancode confirm;
+    Preview picture;
+    bool pictured;
+    // The guest handles one request at a time while the menu holds it paused.
+    SDL_AtomicInt request;
+    char path[STATE_PATH];
+    bool replace;
+    const char *error;
     int settings[SETTING_COUNT];
     const char *config;
 } Menu;
@@ -52,6 +67,10 @@ bool menu_event(struct Input *in, const SDL_Event *event);
 void menu_draw(struct Input *in, int width, int height, const Eye *head, const Eye *eye);
 void menu_resume(struct Input *in);
 void menu_quit(void);
+void menu_request(struct Input *in);
+void menu_finish(struct Input *in);
+const Slot *menu_slot(const Menu *m, int row);
+void menu_picture(Menu *m, int width, int height);
 
 /* Shared by navigation, drawing and the settings file. */
 enum {
@@ -60,7 +79,10 @@ enum {
     MENU_X = 126,
     MENU_RIGHT = MENU_W - MENU_X,
     FIRST_ROW = 87,
-    ROW_HEIGHT = 23
+    ROW_HEIGHT = 20,
+    SLOT_LEFT = 32,
+    SLOT_RIGHT = 260,
+    SLOT_ROWS = 10
 };
 float menu_scale(int width, int height);
 bool menu_left_arrow(struct Input *in, MenuItem item, float x);

@@ -56,6 +56,10 @@ static void check_menu(Input *in)
     // One step per deflection, with a neutral position between steps.
     axis(in, SDL_GAMEPAD_AXIS_LEFTY, 22000);
     axis(in, SDL_GAMEPAD_AXIS_LEFTY, 31000);
+    assert(m->items[m->row] == SAVE);
+    tap(in, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    assert(m->items[m->row] == LOAD);
+    tap(in, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
     assert(m->items[m->row] == GRAPHICS);
     axis(in, SDL_GAMEPAD_AXIS_LEFTY, 0);
     axis(in, SDL_GAMEPAD_AXIS_LEFTY, 30000);
@@ -87,8 +91,8 @@ static void check_menu(Input *in)
 
     key(in, SDL_SCANCODE_F12);
     assert(m->open && !g->gameport.axes[0]);
-    key(in, SDL_SCANCODE_DOWN);
-    key(in, SDL_SCANCODE_DOWN);
+    for (int i = 0; i < 4; i++)
+        key(in, SDL_SCANCODE_DOWN);
     key(in, SDL_SCANCODE_RETURN);
     key(in, SDL_SCANCODE_UP);
     key(in, SDL_SCANCODE_UP);
@@ -100,8 +104,8 @@ static void check_menu(Input *in)
 
     m->headset = true;
     tap(in, SDL_GAMEPAD_BUTTON_GUIDE);
-    tap(in, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
-    tap(in, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    for (int i = 0; i < 4; i++)
+        tap(in, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
     tap(in, SDL_GAMEPAD_BUTTON_SOUTH);
     assert(m->page == HEADSET);
     tap(in, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
@@ -147,7 +151,7 @@ static void check_desktop(Guest *g)
     unsigned keys = g->key_write;
     key(&in, SDL_SCANCODE_F7);
     assert(SDL_AudioDevicePaused(s->device) && !SDL_GetAudioStreamQueued(s->samples));
-    click(&in, 200, 2);
+    click(&in, 200, 4);
     assert(in.menu.page == SOUND);
     click(&in, 200, 0);
     assert(SDL_GetAudioStreamGain(s->samples) == 0);

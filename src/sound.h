@@ -16,6 +16,12 @@ typedef struct {
     fluid_synth_t *synth;
     uint8_t digital[DRIVER_SIZE], midi[DRIVER_SIZE];
 
+    // Channel state survives a change of synthesizer or a headless run.
+    struct {
+        uint8_t program, control[128], velocity[128];
+        uint16_t bend;
+    } channels[16];
+
     /* Two buffers that play in turn */
     bool playing;
     uint32_t driver; // Address of the driver in the guest

@@ -60,6 +60,8 @@ walk='28000 axis 1 -32768
 28500 pad 6
 29500 shot @b.png
 30500 shot @c.png
+30520 pad 12
+30560 pad 12
 30600 pad 12
 30800 pad 0
 31000 shot @graphics.png
@@ -91,7 +93,61 @@ walk='28000 axis 1 -32768
 28200 move 253 356
 28500 click 0
 30000 quit'; } | play save &
+# Save in a mission, walk, and repeat the same input after loading.
+# Both intervals begin when the closing button is released.
+{ echo "$mission"; echo '28000 pad 6
+28200 pad 12
+28400 pad 0
+28600 pad 0
+29000 axis 1 -32768
+30200 axis 1 0
+30800 pad 6
+31000 pad 12
+31200 pad 0
+31400 pad 0
+32100 pad 6
+32300 pad 12
+32500 pad 12
+32700 pad 0
+32900 pad 12
+33100 pad 0
+33500 axis 1 -32768
+34700 axis 1 0
+35300 pad 6
+35500 pad 12
+35700 pad 0
+35900 pad 0
+36300 quit'; } | play states &
 wait
+# Skip the timestamped header (40 bytes, RGB preview and header CRC).
+# Equal compressed payloads compare all RAM, video, registers and devices.
+states="$work/states/savestates"
+header=$((40+160*120*3+4))
+if cmp -s -i "$header" "$states/state-002.sav" "$states/state-003.sav"; then
+    echo 'ok: loading and walking again reproduces machine state'
+else
+    echo 'FAIL: machine state differs after loading'; failed=1
+    tail -6 "$work/states.log"
+fi
+# Start a fresh process with the first state and make the same walk.
+cat >"$work/restart.txt" <<EOF
+280 axis 1 -32768
+1480 axis 1 0
+2080 pad 6
+2280 pad 12
+2480 pad 0
+2680 pad 0
+3080 quit
+EOF
+if timeout 30 "$program" --headless --config-dir "$work/states" --saves "$work/states" \
+    --load-state "$states/state-001.sav" --script "$work/restart.txt" "$game" \
+    >"$work/restart.log" 2>&1 &&
+    cmp -s -i "$header" "$states/state-002.sav" "$states/state-004.sav"; then
+    echo 'ok: starting with --load-state reproduces machine state'
+else
+    echo 'FAIL: machine state differs after restart'; failed=1
+    tail -6 "$work/restart.log"
+fi
 check 'the left stick walks forward' differ idle-a.png walk-a.png
 
 # Earlier versions kept the installation's disabled joystick in TN.CFG.

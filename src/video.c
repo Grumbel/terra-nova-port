@@ -21,20 +21,6 @@ static const Mode *find_mode(unsigned number)
     return NULL;
 }
 
-bool video_init(Video *v)
-{
-    v->memory = SDL_aligned_alloc(4096, VIDEO_MEMORY);
-    v->mode = 3;
-    if (v->memory)
-        memset(v->memory, 0, VIDEO_MEMORY);
-    return v->memory;
-}
-
-void video_destroy(Video *v)
-{
-    SDL_aligned_free(v->memory);
-}
-
 static void set_bank(Guest *g, uint32_t bank)
 {
     Video *v = &g->video;
@@ -298,4 +284,25 @@ bool picture_save(const Picture *p, const char *path)
     bool ok = SDL_SavePNG(s, path);
     SDL_DestroySurface(s);
     return ok;
+}
+
+bool video_state(State *s, Video *v)
+{
+    FIELD(s, v->mode);
+    FIELD(s, v->width);
+    FIELD(s, v->height);
+    FIELD(s, v->pitch);
+    FIELD(s, v->start);
+    FIELD(s, v->bank);
+    FIELD(s, v->dac);
+    FIELD(s, v->dac_index);
+    FIELD(s, v->dac_read);
+    FIELD(s, v->ports);
+    FIELD(s, v->index);
+    FIELD(s, v->sequencer);
+    FIELD(s, v->crtc);
+    return !s->failed && (unsigned)v->width <= VIDEO_MAX_WIDTH &&
+           (unsigned)v->height <= VIDEO_MAX_HEIGHT && v->pitch >= v->width && v->pitch <= 4096 &&
+           v->bank < VIDEO_MEMORY / BANK && v->dac_index < sizeof v->dac &&
+           v->dac_read < sizeof v->dac;
 }

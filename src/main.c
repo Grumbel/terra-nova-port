@@ -14,6 +14,7 @@ typedef struct {
     Guest guest;
     Script script;
     uint64_t menu_time;
+    const char *load_state;
     Input input;
     bool headset;
     char arguments[128];
@@ -30,10 +31,27 @@ static void frame(Guest *g, void *user)
 {
     Host *h = user;
     Script *s = &h->script;
+    if (h->load_state) {
+        const char *error = state_load(g, h->load_state);
+        if (error) {
+            fprintf(stderr, "%s: %s\n", h->load_state, error);
+            guest_stop(g, 1);
+            return;
+        }
+        h->load_state = NULL;
+        h->menu_time = 0 - g->clock.now;
+    }
     script_run(s, g, &h->input, g->clock.now + h->menu_time);
     // Keep host input and scripted screenshots running while guest time stands still.
     while (SDL_GetAtomicInt(&h->input.menu.paused) && !g->done && !SDL_GetAtomicInt(&g->quit)) {
+        uint64_t before = g->clock.now;
+        menu_request(&h->input);
+        // Loading rewinds the guest, but never the script driving the menu.
+        h->menu_time += before - g->clock.now;
         if (g->virtual_clock) {
+            menu_finish(&h->input);
+            if (!SDL_GetAtomicInt(&h->input.menu.paused))
+                break;
             if (s->next == s->count) {
                 fputs("Script ended in the port menu\n", stderr);
                 guest_stop(g, 1);
@@ -170,6 +188,7 @@ static void window(Host *h)
     h->input.window = h->window;
     SDL_AtomicInt *original = &h->guest.capture.original;
     while (!SDL_GetAtomicInt(&h->finished)) {
+        menu_finish(&h->input);
         for (SDL_Event e; SDL_PollEvent(&e);) {
             bool alt = e.type == SDL_EVENT_KEY_DOWN && (e.key.mod & SDL_KMOD_ALT) &&
                        !SDL_GetAtomicInt(&h->input.menu.paused);
@@ -194,6 +213,7 @@ static void usage(void)
          "Run Terra Nova: Strike Force Centauri from its installed files.\n\n"
          "  --cd FILE       ISO image of the CD (default: _ISO/TNF108.ISO)\n"
          "  --saves DIR     directory for saved games and DOS settings\n"
+         "  --load-state FILE  resume a savestate at startup\n"
          "  --config-dir DIR  port settings (default: ~/.config/terranova)\n"
          "  --soundfont FILE  instruments for the music\n"
          "  --fullscreen    start in full screen\n"
@@ -334,6 +354,7 @@ int main(int argc, char **argv)
         CD = 256,
         SAVES,
         CONFIG_DIR,
+        LOAD_STATE,
         SOUNDFONT,
         RECORD,
         FULLSCREEN,
@@ -346,6 +367,7 @@ int main(int argc, char **argv)
         HELP
     };
     static const struct option options[] = {{"cd", 1, 0, CD},
+                                            {"load-state", 1, 0, LOAD_STATE},
                                             {"saves", 1, 0, SAVES},
                                             {"config-dir", 1, 0, CONFIG_DIR},
                                             {"fullscreen", 0, 0, FULLSCREEN},
@@ -383,6 +405,9 @@ int main(int argc, char **argv)
             break;
         case CONFIG_DIR:
             config_dir = optarg;
+            break;
+        case LOAD_STATE:
+            h->load_state = optarg;
             break;
         case SAVES:
             saves = optarg;
@@ -525,6 +550,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "sound: %llu bytes, peak %d, %u MIDI messages\n",
                 (unsigned long long)h->guest.sound.sent, h->guest.sound.peak,
                 h->guest.sound.messages);
+    free(h->input.menu.slots);
     close_window(h);
     SDL_DestroySemaphore(h->saved);
     guest_destroy(&h->guest);

@@ -18,6 +18,11 @@ typedef struct {
     int texture;
 } KnownImage;
 
+typedef struct {
+    int left, top, width, height;
+    uint8_t pixels[320 * 200];
+} SavedView;
+
 /* Records what the game draws in a mission. The game fills `work`, and the
    window takes finished frames with capture_take(). */
 typedef struct {
@@ -29,6 +34,8 @@ typedef struct {
         uint32_t view;
         int left, top, width, height;
     } found[SCENES];
+    // Pixels behind capture marks until the game next draws the view.
+    SavedView restored[SCENES];
     Frame *work, *ready, *front;
     bool fresh, saved;
     SDL_Mutex *lock; // Of the fields above and of the assets
@@ -60,7 +67,7 @@ typedef struct {
 
 bool capture_init(Capture *c);
 void capture_destroy(Capture *c);
-uc_err capture_hook(struct Guest *g);
+uc_err capture_hook(uc_engine *cpu, struct Guest *g);
 /* Called for each vertical retrace. Views come at their own time. */
 void capture_retrace(struct Guest *g);
 /* The newest frame. It stays valid until the next call. */

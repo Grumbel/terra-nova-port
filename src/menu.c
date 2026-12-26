@@ -1,16 +1,44 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
 #include "input.h"
 #include "vr.h"
+#include <stdlib.h>
+
+enum { FINISHED = -1 };
+
+static bool listing(const Menu *m)
+{
+    return m->page == SAVE || m->page == LOAD;
+}
+
+const Slot *menu_slot(const Menu *m, int row)
+{
+    int i = row - (m->page == SAVE);
+    return i >= 0 && i < m->slot_count ? &m->slots[i] : NULL;
+}
+
+static MenuItem entry(const Menu *m, int row)
+{
+    return listing(m) ? (row == m->count - 1 ? BACK : SLOT) : m->items[row];
+}
+
+static void scroll(Menu *m)
+{
+    m->first = SDL_clamp(m->first, SDL_max(0, m->row - SLOT_ROWS + 1), m->row);
+}
 
 static void page(Input *in, MenuItem next)
 {
     Menu *m = &in->menu;
     m->page = next;
-    m->count = m->row = 0;
+    m->count = m->row = m->first = 0;
+    m->confirm = SDL_SCANCODE_UNKNOWN;
+    m->pictured = false;
     switch (next) {
     case MAIN:
         m->items[m->count++] = CONTINUE;
-        if (!m->headset)
+        m->items[m->count++] = SAVE;
+        m->items[m->count++] = LOAD;
+        if (!m->headset || in->window)
             m->items[m->count++] = GRAPHICS;
         if (in->guest->sound.samples || in->guest->sound.music)
             m->items[m->count++] = SOUND;
@@ -19,12 +47,21 @@ static void page(Input *in, MenuItem next)
             m->items[m->count++] = HEADSET;
         m->items[m->count++] = OPTIONS;
         m->items[m->count++] = HELP;
-        if (in->window)
-            m->items[m->count++] = FULL_SCREEN;
         m->items[m->count++] = QUIT;
         return;
+    case SAVE:
+    case LOAD: {
+        const char *error = state_list(in->guest->dos.saves, &m->slots, &m->slot_count, &m->next);
+        if (error)
+            SDL_strlcpy(m->message, error, sizeof m->message);
+        m->count = m->slot_count + (next == SAVE) + 1;
+        return;
+    }
     case GRAPHICS:
-        m->items[m->count++] = RENDERER;
+        if (!m->headset)
+            m->items[m->count++] = RENDERER;
+        if (in->window)
+            m->items[m->count++] = FULL_SCREEN;
         break;
     case SOUND:
         m->items[m->count++] = MUTE;
@@ -86,6 +123,11 @@ void menu_resume(Input *in)
     Menu *m = &in->menu;
     m->open = false;
     m->release = 0;
+    if (SDL_GetAtomicInt(&m->request))
+        return;
+    free(m->slots);
+    m->slots = NULL;
+    m->slot_count = 0;
     if (m->captured)
         SDL_SetWindowRelativeMouseMode(in->window, true);
     if (in->guest->sound.device)
@@ -111,17 +153,104 @@ static void close_menu(Input *in, const SDL_Event *e)
         menu_resume(in);
 }
 
+/* Only the guest thread touches Unicorn. The window can still handle
+   releases while compression or a load is in progress. */
+void menu_request(Input *in)
+{
+    Menu *m = &in->menu;
+    Guest *g = in->guest;
+    int request = SDL_GetAtomicInt(&m->request);
+    if (request == SAVE)
+        m->error = state_save(g, m->path, m->pictured ? &m->picture : NULL, m->replace);
+    else if (request == LOAD)
+        m->error = state_load(g, m->path);
+    else
+        return;
+    if (m->error)
+        fprintf(stderr, "%s: %s\n", m->path, m->error);
+    SDL_SetAtomicInt(&m->request, FINISHED);
+}
+
+void menu_finish(Input *in)
+{
+    Menu *m = &in->menu;
+    if (SDL_GetAtomicInt(&m->request) != FINISHED)
+        return;
+    SDL_SetAtomicInt(&m->request, 0);
+    if (m->error) {
+        SDL_strlcpy(m->message, m->error, sizeof m->message);
+        m->open = m->dirty = true;
+        m->release = 0;
+    } else {
+        if (m->page == LOAD) {
+            stereo_reset();
+            SDL_LockMutex(in->guest->lock);
+            in->gamepad = (Gamepad){.guest = in->guest, .settings = in->gamepad.settings};
+            SDL_UnlockMutex(in->guest->lock);
+        }
+        if (!m->release)
+            menu_resume(in);
+    }
+}
+
+static void state_action(Input *in, const SDL_Event *event, bool remove, SDL_Scancode confirm)
+{
+    Menu *m = &in->menu;
+    const Slot *slot = menu_slot(m, m->row);
+    if (remove && !slot)
+        return;
+    if (slot && (remove || m->page == SAVE)) {
+        SDL_Scancode action = remove ? SDL_SCANCODE_DELETE : SDL_SCANCODE_RETURN;
+        if (confirm != action) {
+            m->confirm = action;
+            SDL_strlcpy(m->message,
+                        remove ? "Repeat to delete this savestate" : "Select again to replace",
+                        sizeof m->message);
+            return;
+        }
+    }
+    const char *root = in->guest->dos.saves;
+    state_path(m->path, root, slot ? slot->number : m->next);
+    if (remove) {
+        if (SDL_RemovePath(m->path)) {
+            int row = m->row;
+            page(in, m->page);
+            m->row = SDL_min(row, m->count - 1);
+            scroll(m);
+        } else
+            SDL_strlcpy(m->message, "Cannot delete savestate", sizeof m->message);
+        return;
+    }
+    if (m->page == SAVE) {
+        char dir[STATE_PATH];
+        snprintf(dir, sizeof dir, "%s/savestates", root);
+        if (!SDL_CreateDirectory(dir)) {
+            SDL_strlcpy(m->message, "Cannot create savestates directory", sizeof m->message);
+            return;
+        }
+    }
+    m->replace = slot != NULL;
+    SDL_SetAtomicInt(&m->request, m->page);
+    close_menu(in, event);
+}
+
 static void navigate(Input *in, SDL_Scancode key, const SDL_Event *event)
 {
     Menu *m = &in->menu;
-    MenuItem item = m->items[m->row];
+    MenuItem item = entry(m, m->row);
+    SDL_Scancode confirm = m->confirm;
+    m->confirm = SDL_SCANCODE_UNKNOWN;
     m->dirty = true;
     m->message[0] = 0;
     bool select =
         key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER || key == SDL_SCANCODE_SPACE;
-    if (key == SDL_SCANCODE_UP || key == SDL_SCANCODE_DOWN) {
+    if (item == SLOT && (select || key == SDL_SCANCODE_DELETE)) {
+        state_action(in, event, !select, confirm);
+    } else if (key == SDL_SCANCODE_UP || key == SDL_SCANCODE_DOWN) {
         int step = key == SDL_SCANCODE_UP ? -1 : 1;
         m->row = (m->row + step + m->count) % m->count;
+        if (listing(m))
+            scroll(m);
     } else if (key == SDL_SCANCODE_ESCAPE || key == SDL_SCANCODE_BACKSPACE ||
                (select && item == BACK)) {
         if (m->page == MAIN)
@@ -172,6 +301,8 @@ static SDL_Scancode gamepad_key(int button)
         return SDL_SCANCODE_RIGHT;
     case SDL_GAMEPAD_BUTTON_SOUTH:
         return SDL_SCANCODE_RETURN;
+    case SDL_GAMEPAD_BUTTON_WEST:
+        return SDL_SCANCODE_DELETE;
     case SDL_GAMEPAD_BUTTON_EAST:
         return SDL_SCANCODE_ESCAPE;
     case SDL_GAMEPAD_BUTTON_START:
@@ -201,16 +332,20 @@ static void mouse(Input *in, const SDL_Event *e)
     float scale = menu_scale(pw, ph);
     float x = ((click ? e->button.x : e->motion.x) / w - .5f) * pw / scale + MENU_W / 2;
     float y = ((click ? e->button.y : e->motion.y) / h - .5f) * ph / scale + MENU_H / 2;
-    if (x < MENU_X || x >= MENU_RIGHT || y < FIRST_ROW || y >= FIRST_ROW + m->count * ROW_HEIGHT)
+    int left = listing(m) ? SLOT_LEFT : MENU_X;
+    int right = listing(m) ? SLOT_RIGHT : MENU_RIGHT;
+    int rows = listing(m) ? SDL_min(m->count, SLOT_ROWS) : m->count;
+    if (x < left || x >= right || y < FIRST_ROW || y >= FIRST_ROW + rows * ROW_HEIGHT)
         return;
-    int row = (int)(y - FIRST_ROW) / ROW_HEIGHT;
+    int row = m->first + (int)(y - FIRST_ROW) / ROW_HEIGHT;
     if (row != m->row) {
+        m->confirm = SDL_SCANCODE_UNKNOWN;
         m->row = row;
         m->dirty = true;
         m->message[0] = 0;
     }
     if (click) {
-        MenuItem item = m->items[row];
+        MenuItem item = entry(m, row);
         bool left = menu_left_arrow(in, item, x);
         navigate(in, left ? SDL_SCANCODE_LEFT : SDL_SCANCODE_RETURN, e);
     }
@@ -239,7 +374,7 @@ bool menu_event(Input *in, const SDL_Event *e)
         int axis = e->gaxis.axis, value = e->gaxis.value;
         if (axis >= SDL_GAMEPAD_AXIS_COUNT)
             return true;
-        if (!m->open && !m->release && !m->blocked[axis])
+        if (!SDL_GetAtomicInt(&m->paused) && !m->blocked[axis])
             return false;
         m->blocked[axis] = SDL_abs(value) >= TRIGGER_OFF;
         if (m->open && axis <= SDL_GAMEPAD_AXIS_LEFTY) {
@@ -275,11 +410,11 @@ bool menu_event(Input *in, const SDL_Event *e)
     case SDL_EVENT_MOUSE_MOTION:
         if (m->open)
             mouse(in, e);
-        return m->open || m->release;
+        return SDL_GetAtomicInt(&m->paused);
     case SDL_EVENT_MOUSE_WHEEL:
         if (m->open && e->wheel.y)
             navigate(in, e->wheel.y > 0 ? SDL_SCANCODE_UP : SDL_SCANCODE_DOWN, e);
-        return m->open || m->release;
+        return SDL_GetAtomicInt(&m->paused);
     default:
         return false;
     }
@@ -288,6 +423,8 @@ bool menu_event(Input *in, const SDL_Event *e)
             menu_resume(in);
         return true;
     }
+    if (SDL_GetAtomicInt(&m->request))
+        return true;
     if (key == SDL_SCANCODE_F7 || key == SDL_SCANCODE_F12) {
         if (e->type == SDL_EVENT_KEY_DOWN && e->key.repeat)
             return true;

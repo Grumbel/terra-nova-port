@@ -913,6 +913,31 @@ static void capture_cursor(Guest *g, Frame *f)
     }
 }
 
+/* Keep the actual video memory intact. A restored machine may be
+   paused with capture marks still on screen and no 3D scene yet. */
+static void fill_marks(Capture *c, Frame *f)
+{
+    Picture *p = &f->picture;
+    for (int i = 0; i < SCENES; i++) {
+        SavedView *v = &c->restored[i];
+        if (!v->width)
+            continue;
+        bool found = false;
+        if (!f->scenes[i].valid && v->left + v->width <= p->width &&
+            v->top + v->height <= p->height)
+            for (int y = 0; y < v->height; y++)
+                for (int x = 0; x < v->width; x++) {
+                    uint8_t *pixel = p->pixels + (y + v->top) * p->width + x + v->left;
+                    if (*pixel == mark(i)) {
+                        *pixel = v->pixels[y * v->width + x];
+                        found = true;
+                    }
+                }
+        if (!found)
+            v->width = 0;
+    }
+}
+
 /* Views that weren't drawn again stay as long as the picture has their marks,
    as in a pause. */
 static void publish(Guest *g)
@@ -928,6 +953,7 @@ static void publish(Guest *g)
             memcpy(&c->work->scenes[i], &last->scenes[i], sizeof(Scene));
         c->drawn[i] = false;
     }
+    fill_marks(c, c->work);
     swap(&c->work, &c->ready);
     c->fresh = true;
     SDL_UnlockMutex(c->lock);
@@ -1220,7 +1246,7 @@ static void probe(uc_engine *cpu, uint64_t pc, uint32_t size, void *user)
     }
 }
 
-uc_err capture_hook(Guest *g)
+uc_err capture_hook(uc_engine *cpu, Guest *g)
 {
     static const uint32_t places[] = {DRAW_VIEW,
                                       DRAW_CAMERA,
@@ -1261,7 +1287,7 @@ uc_err capture_hook(Guest *g)
     uc_hook hook;
     for (unsigned i = 0; !e && i < SDL_arraysize(places); i++) {
         uint64_t at = IMAGE_DELTA + places[i];
-        e = uc_hook_add(g->cpu, &hook, UC_HOOK_CODE, probe, g, at, at);
+        e = uc_hook_add(cpu, &hook, UC_HOOK_CODE, probe, g, at, at);
     }
     return e;
 }
@@ -1345,4 +1371,63 @@ void capture_destroy(Capture *c)
     SDL_free(c->ready);
     SDL_free(c->front);
     SDL_DestroyMutex(c->lock);
+}
+
+/* A retrace can interrupt a headset draw. Its return hook still needs to
+   undo the temporary camera and lens, even when loading on a desktop. */
+bool capture_state(State *s, Guest *g)
+{
+    Capture *c = &g->capture;
+    FIELD(s, c->head);
+    for (int i = 0; i < SCENES; i++) {
+        SavedView current;
+        SavedView *v = &c->restored[i];
+        if (!s->loading) {
+            SDL_LockMutex(c->lock);
+            const Frame *last = c->fresh ? c->ready : c->front;
+            const Scene *scene = &last->scenes[i];
+            if (scene->valid) {
+                v = &current;
+                v->left = scene->left;
+                v->top = scene->top;
+                v->width = scene->width;
+                v->height = scene->height;
+                memcpy(v->pixels, scene->drawn, scene->width * scene->height);
+            }
+            SDL_UnlockMutex(c->lock);
+        }
+        FIELD(s, v->width);
+        if (!v->width)
+            continue;
+        FIELD(s, v->height);
+        FIELD(s, v->left);
+        FIELD(s, v->top);
+        if ((unsigned)v->width > VIDEO_MAX_WIDTH || (unsigned)v->height > VIDEO_MAX_HEIGHT ||
+            (unsigned)v->left > VIDEO_MAX_WIDTH || (unsigned)v->top > VIDEO_MAX_HEIGHT ||
+            (unsigned)(v->width * v->height) > sizeof v->pixels)
+            return false;
+        state_bytes(s, v->pixels, v->width * v->height);
+    }
+    return !s->failed && (unsigned)c->head.state <= CAMERA_AGAIN &&
+           (c->head.state == OWN_CAMERA ||
+            (guest_at(g, c->head.camera, sizeof c->head.old_camera) &&
+             guest_at(g, c->head.lens, sizeof c->head.old_lens)));
+}
+
+void capture_reset(Guest *g)
+{
+    Capture *c = &g->capture;
+    SDL_LockMutex(c->lock);
+    c->look = (Look){0};
+    c->recording = c->figure = c->saved = false;
+    c->slot = c->spray_count = 0;
+    c->published = 0;
+    SDL_zeroa(c->drawn);
+    SDL_zeroa(c->found);
+    SDL_zero(*c->work);
+    SDL_zero(*c->ready);
+    video_copy(&g->video, &c->ready->picture);
+    fill_marks(c, c->ready);
+    c->fresh = true;
+    SDL_UnlockMutex(c->lock);
 }

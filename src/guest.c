@@ -3,6 +3,7 @@
 #include "bytes.h"
 #include "exe.h"
 #include <stdlib.h>
+#include <zlib.h>
 
 /* 70.09 frames per second. The vertical retrace starts each period. */
 static const uint64_t frame_ns = 14268123, retrace_ns = 2 * 31778;
@@ -373,8 +374,9 @@ static void frame(Guest *g)
     pace(g);
 }
 
-/* Handle what is due and pick an interrupt to deliver. */
-static void events(Guest *g)
+/* Update the timers before a retrace, then choose an interrupt after
+   any input or state changes made during the retrace. */
+static void timers(Guest *g)
 {
     if (g->clock.now >= g->pit.due) {
         g->irqs |= 1;
@@ -383,8 +385,10 @@ static void events(Guest *g)
             g->pit.due = g->clock.now + pit_ns(g->pit.count);
     }
     sound_tick(g);
-    if (g->clock.now >= g->next_frame)
-        frame(g);
+}
+
+static void deliver(Guest *g)
+{
     if (g->key_read != g->key_write)
         g->irqs |= 2;
     if (!(g->irqs & 1u << 12) && mouse_event(g))
@@ -427,7 +431,11 @@ static void block(uc_engine *cpu, uint64_t pc, uint32_t size, void *user)
 {
     Guest *g = user;
     (void)size;
-    events(g);
+    timers(g);
+    if (g->clock.now >= g->next_frame)
+        g->vector = RETRACE;
+    else
+        deliver(g);
     if (g->vector >= 0) {
         g->resume = pc; // The guest has yet to run this block.
         uc_emu_stop(cpu);
@@ -540,10 +548,11 @@ static void find_operands(Guest *g)
     g->operands[0xfa9b2] = 4;
     g->operands[0xfb804] = 4;
     g->operands[0xfb80d] = 2;
-    uc_x86_patched_operands(g->cpu, g->operands, IMAGE_DELTA, IMAGE_SIZE);
 }
 
-static uc_err open_cpu(Guest *g, const Program *p, uint16_t psp)
+/* Build a replacement CPU against private memory. Hooks and the clock
+   must still point at the permanent host when it starts running. */
+uc_err guest_cpu(Guest *g, Guest *host)
 {
     uc_hook hook;
     uc_err e = uc_open(UC_ARCH_X86, UC_MODE_32, &g->cpu);
@@ -551,21 +560,31 @@ static uc_err open_cpu(Guest *g, const Program *p, uint16_t psp)
         return e;
     const uint32_t behind = WINDOW + WINDOW_SIZE;
     if ((e = uc_mem_map_ptr(g->cpu, 0, WINDOW, UC_PROT_ALL, g->mem)) ||
-        (e = uc_mem_map_ptr(g->cpu, WINDOW, WINDOW_SIZE, UC_PROT_ALL, g->video.memory)) ||
+        (e = uc_mem_map_ptr(g->cpu, WINDOW, WINDOW_SIZE, UC_PROT_ALL,
+                            g->video.memory + g->video.bank * WINDOW_SIZE)) ||
         (e = uc_mem_map_ptr(g->cpu, behind, RAM_SIZE - behind, UC_PROT_ALL, g->mem + behind)) ||
         (e = uc_mem_map_ptr(g->cpu, FRAMEBUFFER, VIDEO_MEMORY, UC_PROT_ALL, g->video.memory)) ||
-        (e = uc_hook_add(g->cpu, &hook, UC_HOOK_INTR, interrupt, g, 1, 0)) ||
-        (e = uc_hook_add(g->cpu, &hook, UC_HOOK_INSN, in_port, g, 1, 0, UC_X86_INS_IN)) ||
-        (e = uc_hook_add(g->cpu, &hook, UC_HOOK_INSN, out_port, g, 1, 0, UC_X86_INS_OUT)) ||
-        (e = uc_hook_add(g->cpu, &hook, UC_HOOK_MEM_UNMAPPED, open_bus, g, RAM_SIZE,
+        (e = uc_hook_add(g->cpu, &hook, UC_HOOK_INTR, interrupt, host, 1, 0)) ||
+        (e = uc_hook_add(g->cpu, &hook, UC_HOOK_INSN, in_port, host, 1, 0, UC_X86_INS_IN)) ||
+        (e = uc_hook_add(g->cpu, &hook, UC_HOOK_INSN, out_port, host, 1, 0, UC_X86_INS_OUT)) ||
+        (e = uc_hook_add(g->cpu, &hook, UC_HOOK_MEM_UNMAPPED, open_bus, host, RAM_SIZE,
                          UINT32_MAX)) ||
-        (e = uc_hook_add(g->cpu, &hook, UC_HOOK_BLOCK, block, g, 1, 0)) ||
-        (e = capture_hook(g)))
+        (e = uc_hook_add(g->cpu, &hook, UC_HOOK_BLOCK, block, host, 1, 0)) ||
+        (e = capture_hook(g->cpu, host)))
         return e;
-    uc_x86_block_clock(g->cpu, &g->clock);
-    find_operands(g);
+    uc_x86_block_clock(g->cpu, &host->clock);
+    uc_x86_patched_operands(g->cpu, host->operands, IMAGE_DELTA, IMAGE_SIZE);
     const uc_x86_mmr gdt = {.base = GDT, .limit = SELECTORS * 8 - 1};
     if ((e = uc_reg_write(g->cpu, UC_X86_REG_GDTR, &gdt)))
+        return e;
+    return UC_ERR_OK;
+}
+
+static uc_err open_cpu(Guest *g, const Program *p, uint16_t psp)
+{
+    find_operands(g);
+    uc_err e = guest_cpu(g, g);
+    if (e)
         return e;
     uint32_t flags = 0x202, esp = p->esp;
     uint16_t cs = CODE_SELECTOR, data = DATA_SELECTOR;
@@ -639,6 +658,8 @@ int guest_run(Guest *g, const char *path, const char *arguments)
     const char *error = "Not found";
     if (file)
         error = exe_load(file, size, g->mem, RAM_SIZE, IMAGE_DELTA, 0x2000, &p);
+    if (!error)
+        g->program_crc = crc32_z(0, file, size);
     free(file);
     if (!error && !p.flat)
         error = "Not a DOS/4GW program";
@@ -661,6 +682,17 @@ int guest_run(Guest *g, const char *path, const char *arguments)
         e = uc_emu_start(g->cpu, g->resume, 0xffffffff, 0, 0);
         if (g->done || e)
             break;
+        /* Stop before the first instruction of a frame. A state may
+           replace the whole engine here, outside of a Unicorn hook. */
+        if (g->vector == RETRACE) {
+            g->vector = NO_VECTOR;
+            frame(g);
+            if (g->done)
+                break;
+            deliver(g);
+            if (g->vector == NO_VECTOR)
+                continue;
+        }
         if (g->vector < 0) {
             e = UC_ERR_EXCEPTION;
             break;
@@ -699,13 +731,14 @@ int guest_run(Guest *g, const char *path, const char *arguments)
 
 bool guest_init(Guest *g)
 {
-    g->mem = SDL_aligned_alloc(PAGE, RAM_SIZE);
+    g->mem = SDL_aligned_alloc(PAGE, RAM_SIZE + VIDEO_MEMORY);
     g->lock = SDL_CreateMutex();
     g->operands = SDL_calloc(IMAGE_SIZE, 1);
-    if (!g->mem || !g->operands || !g->lock || !video_init(&g->video) ||
-        !capture_init(&g->capture))
+    if (!g->mem || !g->operands || !g->lock || !capture_init(&g->capture))
         return false;
-    memset(g->mem, 0, RAM_SIZE);
+    memset(g->mem, 0, RAM_SIZE + VIDEO_MEMORY);
+    g->video.memory = g->mem + RAM_SIZE;
+    g->video.mode = 3;
     g->dos.cd = &g->cd;
     g->dos.drive = 2;
     strcpy(g->dos.cwd[0], "TNOVA");
@@ -719,10 +752,39 @@ bool guest_init(Guest *g)
 void guest_destroy(Guest *g)
 {
     sound_destroy(&g->sound);
-    video_destroy(&g->video);
     capture_destroy(&g->capture);
     dos_close_all(&g->dos);
     SDL_DestroyMutex(g->lock);
     SDL_free(g->operands);
     SDL_aligned_free(g->mem);
+}
+
+bool guest_state(State *s, Guest *g)
+{
+    FIELD(s, g->clock.now);
+    FIELD(s, g->clock.scale);
+    FIELD(s, g->next_frame);
+    FIELD(s, g->resume);
+    FIELD(s, g->status_reads);
+    FIELD(s, g->scan);
+    FIELD(s, g->masks);
+    FIELD(s, g->pit);
+    FIELD(s, g->timer);
+    FIELD(s, g->gameport);
+    FIELD(s, g->drawn);
+    FIELD(s, g->irqs);
+    FIELD(s, g->vectors);
+    FIELD(s, g->exceptions);
+    FIELD(s, g->selectors);
+    FIELD(s, g->blocks);
+    FIELD(s, g->heap);
+    FIELD(s, g->heap_count);
+    FIELD(s, g->keys);
+    FIELD(s, g->key_read);
+    FIELD(s, g->key_write);
+    FIELD(s, g->mouse);
+    return !s->failed && g->clock.scale >= SPEED && g->clock.scale <= SLOWEST &&
+           g->resume < RAM_SIZE && g->pit.count && g->pit.count <= 65536 &&
+           g->timer.count <= 65536 && !(g->irqs & ~0x1003u) &&
+           g->heap_count <= SDL_arraysize(g->heap) && g->key_write - g->key_read <= sizeof g->keys;
 }
