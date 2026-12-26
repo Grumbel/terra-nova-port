@@ -11,6 +11,7 @@ In memory they are `IMAGE_DELTA` higher.
 | `dpmi.c` | Memory, selectors, exceptions, real-mode calls |
 | `video.c` | VESA 2.0 with a linear framebuffer |
 | `capture.c`, `scene.h` | Records the 3D view while the game draws it |
+| `nearby.c` | Lists the terrain cells near the camera for the wide view of a headset |
 | `render.c`, `glutil.c` | Draws the picture and the 3D view with OpenGL |
 | `vr.c`, `stereo.c` | The headset: OpenXR and its controllers, and the picture for each eye |
 | `mouse.c` | Mouse driver |

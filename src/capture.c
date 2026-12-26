@@ -1,6 +1,7 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
 #include "bytes.h"
 #include "guest.h"
+#include "nearby.h"
 
 /* Functions of the game, as linked. docs/renderer.md describes them. */
 enum {
@@ -9,6 +10,7 @@ enum {
     CAMERA_START = 0x6adbd,
     CAMERA_DRAWN = 0x6ae6b,
     DRAW_SCENE = 0x6a2d8,
+    CELLS_COLLECTED = 0x6a305,
     REFLECT_WATER = 0x74658,
     SCENE_DRAWN = 0x6a804,
     FRAME_SHOWN = 0xaaaa0,
@@ -1132,6 +1134,11 @@ static void probe(uc_engine *cpu, uint64_t pc, uint32_t size, void *user)
         }
         begin(g);
     }
+    if (at == CELLS_COLLECTED) {
+        if (c->head.state == HEAD_CAMERA)
+            nearby_collect(g, c->head.camera, c->head.lens, c->head.tangent);
+        return;
+    }
     if (at == FRAME_SHOWN && any_drawn(c) && video_copy(&g->video, &c->work->picture)) {
         c->published = g->clock.now;
         publish(g);
@@ -1252,6 +1259,7 @@ uc_err capture_hook(uc_engine *cpu, Guest *g)
                                       DRAW_CAMERA,
                                       CAMERA_DRAWN,
                                       DRAW_SCENE,
+                                      CELLS_COLLECTED,
                                       REFLECT_WATER,
                                       SCENE_DRAWN,
                                       FRAME_SHOWN,

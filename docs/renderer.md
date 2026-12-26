@@ -163,6 +163,11 @@ game. Any camera can draw the scene, so the headset has its own frame rate.
 | `40` | Memory for the view. The game allocates it while it draws |
 | `A9` | Cursor: flag, column, row, a color, address of the pixel, object found |
 
+- `76398` lists the cells near the camera and `7a004` their corners. Both
+  cover only three octants, so they disagree if a view reaches more than
+  45° to a side. Cells then have corners with a stale slot, which crashed
+  the game at `7d454`, and other cells are missing with their objects.
+  So `nearby.c` makes these lists again at `6a305` for the head.
 - The game finds the object under the cursor by watching one pixel. That pixel
   moves to where the wide view has the same direction.
 - The library takes one zoom, and the other one follows from the height of a
@@ -179,6 +184,23 @@ name, which fails on NixOS. `vr.c` loads them first, from the RUNPATH that
 shell. The runtime also takes an old OpenGL error for its own, so none is left
 when it is called. It writes its reasons to `logs/xrclient_terranova.txt` of
 Steam. While the headset is in standby, it asks for no pictures.
+
+### Cells near the camera
+
+| Address | |
+| --- | --- |
+| `212de0` | Pointer to the cells, near to far, with room for 500 |
+| `212de4` | Their number, u16 |
+| `223c34` | Pointer to 64 × 64 slots of u32: the number of the corner at (row & 63) << 6 \| (column & 63). Not cleared |
+| `223c38` | Pointer to the corners, with room for 750 |
+
+A cell has 32 bytes: column and row at 10h, the slots of its corners at
+14h (clockwise from its own), flags at 1Ch and the level of detail at 1Fh.
+A corner has 27h bytes: the pixel at 0, its color at 8 in views with
+`209c20` = 3, light at 14h, the position from the camera at 18h, the sides of the
+view that it is beyond at 24h, and two bits of the map at 26h. The game
+checks neither limit. A lens has the number of levels at 58h and the
+last ring of each at 5Fh, 12 bytes apart.
 
 ### Inside the suit
 
