@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image
 
 
-script = """2000 key 1
+mission = """2000 key 1
 6000 key 1
 9000 key 1
 11000 key 1
@@ -21,13 +21,23 @@ script = """2000 key 1
 17200 click 0
 18900 move 27 388
 19400 click 0
-24000 move 0 -15
+{outfit}
 24500 click 0
 26100 view 1
 26200 look 0 0
 28000 left {work}/left.png
 28000 right {work}/right.png
-28100 look 0 -29
+"""
+
+choose_suit = """22200 move -640 -480
+22300 move 210 194
+22600 click 0
+23000 move 0 {offset}
+23200 click 0
+23700 move -640 -480
+24000 move 514 444"""
+
+exercise = """28100 look 0 -29
 28900 left {work}/instruments.png
 29000 key 0x30
 30000 left {work}/cameras.png
@@ -69,7 +79,7 @@ script = """2000 key 1
 """
 
 
-def check(work):
+def check(work, suit):
     def read(name):
         with Image.open(work / (name + ".png")) as image:
             return np.array(image.convert("RGB"), float)
@@ -91,7 +101,12 @@ def check(work):
         ("crew", 250, 760, 185, 155, 34, 49),
         ("weapon", 860, 746, 180, 168, 34, 49),
     ]:
-        separation(left, right, *patch)
+        name, *region = patch
+        separation(left, right, f"{suit} {name}", *region)
+
+    if suit != "standard":
+        print(f"ok: {suit} sight and instruments")
+        return
 
     # After landing, the ground here is about one 6 m cell away.
     separation(read("ground-left"), read("ground-right"), "terrain",
@@ -141,13 +156,17 @@ def main():
     parser.add_argument("program")
     parser.add_argument("game")
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as work:
-        path = pathlib.Path(work) / "cockpit.txt"
-        increase = "\n".join(f"{34800+i*180} pad 14" for i in range(10))
-        path.write_text(script.format(work=work, increase=increase))
-        subprocess.run([args.program, "--headless", "--vr", "--saves", work,
-                        "--config-dir", work, "--script", path, args.game], check=True, timeout=180)
-        check(path.parent)
+    increase = "\n".join(f"{34800+i*180} pad 14" for i in range(10))
+    for suit, offset in [("standard", 0), ("scout", 14), ("heavy", 28)]:
+        with tempfile.TemporaryDirectory() as work:
+            path = pathlib.Path(work) / "cockpit.txt"
+            outfit = choose_suit.format(offset=offset) if offset else "24000 move 0 -15"
+            script = mission + (exercise if not offset else "28100 quit\n")
+            path.write_text(script.format(work=work, outfit=outfit, increase=increase))
+            subprocess.run([args.program, "--headless", "--vr", "--saves", work,
+                            "--config-dir", work, "--script", path, args.game], check=True,
+                           timeout=180)
+            check(path.parent, suit)
 
 
 if __name__ == "__main__":

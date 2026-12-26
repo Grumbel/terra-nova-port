@@ -65,11 +65,12 @@ Choose **Game options** in the port menu to send O to the game.
 ## Headset
 
 Start the OpenXR runtime, such as SteamVR or Monado, and then the port with
-`--vr`. In missions you can look around inside the XR-5 helmet. Look up for
-the compass and gauges, or down for squad communications, the map and weapon
-status. Press B on the keyboard to put the three camera feeds on those
-displays. G switches to the game's full view. Menus and the large map appear
-on a screen. The window shows the left eye.
+`--vr`. In the Standard, Scout and Heavy suits you can look around inside
+the XR-5 helmet. Look up for the compass and gauges, or down for squad
+communications, the map and weapon status. Press B on the keyboard to put
+the three camera feeds on those displays. G switches between the helmet
+and the game's full view. Menus and the large map appear on a screen.
+The window shows the left eye.
 
 By default the cursor follows the centre of your headset view. Look at a
 target through the sight, at a cockpit display or at the menu screen. Use

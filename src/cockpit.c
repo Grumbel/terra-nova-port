@@ -17,7 +17,7 @@ typedef struct {
 } Instrument;
 
 enum { BROW, ZOOM, TARGET, WEAPON, MAP, COMM, STATUS };
-static const Instrument instruments[] = {
+static const Instrument mounts[] = {
     [BROW] = {{0, 509, 1000}, 0, -22, 1430, 126, 17, 0, 303, 21},
     [ZOOM] = {{-583, 424, 1040}, 0, -22, 250, 60, 17, 21, 67, 31},
     [TARGET] = {{583, 424, 1040}, 0, -22, 250, 60, 253, 21, 303, 31},
@@ -26,6 +26,39 @@ static const Instrument instruments[] = {
     [COMM] = {{-518, -594, 808}, -32, 24, 473, 404, 0, 121, 111, 200},
     [STATUS] = {{518, -594, 808}, 32, 24, 473, 404, 209, 121, 320, 200},
 };
+
+/* The first rectangle of chunk 02fb in RESHELM{N,S,H}.RES. Full view
+   and other interfaces do not share these instruments. */
+typedef enum { NO_SUIT, STANDARD, SCOUT, HEAVY } Suit;
+
+static Suit suit_of(const Frame *frame)
+{
+    const Scene *s = &frame->scenes[0];
+    if (frame->picture.width != 320 || frame->picture.height != 200)
+        return NO_SUIT;
+    if (s->left == 12 && s->top == 21 && s->width == 296 && s->height == 99)
+        return STANDARD;
+    if (s->left == 3 && s->top == 20 && s->width == 314 && s->height == 98)
+        return SCOUT;
+    if (s->left == 15 && s->top == 21 && s->width == 292 && s->height == 99)
+        return HEAVY;
+    return NO_SUIT;
+}
+
+/* Drawing and pointing must use the same regions of the live panel. */
+static Instrument instruments[SDL_arraysize(mounts)];
+
+static void place_instruments(Suit suit)
+{
+    memcpy(instruments, mounts, sizeof instruments);
+    if (suit == SCOUT) {
+        instruments[BROW].bottom = 18;
+        instruments[ZOOM].top = instruments[TARGET].top = 18;
+        instruments[ZOOM].bottom = instruments[TARGET].bottom = 28;
+        instruments[WEAPON].top = 108;
+        instruments[WEAPON].bottom = 123;
+    }
+}
 
 // Height, outer edge and inner edge in pixels on the left half of the sight.
 static const int aperture[][3] = {
@@ -108,7 +141,8 @@ static struct {
     GLuint program, array, buffer;
     Vertex *vertices;
     int count;
-    bool tried, ready;
+    Suit suit;
+    bool ready;
 } mesh;
 
 static void triangle(Vertex a, Vertex b, Vertex c)
@@ -563,25 +597,32 @@ static void build(const Scene *s, float distance, float pixel, float aspect)
 bool cockpit_prepare(const Frame *frame, float distance, float pixel, float aspect)
 {
     const Scene *s = &frame->scenes[0];
-    if (frame->picture.width != 320 || frame->picture.height != 200 || s->left != 12 ||
-        s->top != 21 || s->width != 296 || s->height != 99)
+    Suit suit = suit_of(frame);
+    if (suit == NO_SUIT)
         return false;
-    if (mesh.tried)
+    if (mesh.suit == suit)
         return mesh.ready;
-    mesh.tried = true;
-    mesh.program = gl_program(render_panel_source, vertex, fragment);
+    // Changing suits also changes the sight's centre and pixel scale.
+    mesh.suit = suit;
+    mesh.ready = false;
+    place_instruments(suit);
+    if (!mesh.program)
+        mesh.program = gl_program(render_panel_source, vertex, fragment);
     if (!mesh.program)
         return false;
     // Count first, then fill one static buffer shared by both eyes.
+    mesh.count = 0;
     build(s, distance, pixel, aspect);
     mesh.vertices = SDL_malloc(mesh.count * sizeof(Vertex));
     if (!mesh.vertices)
         return false;
     mesh.count = 0;
     build(s, distance, pixel, aspect);
-    glGenVertexArrays(1, &mesh.array);
+    if (!mesh.array)
+        glGenVertexArrays(1, &mesh.array);
     glBindVertexArray(mesh.array);
-    glGenBuffers(1, &mesh.buffer);
+    if (!mesh.buffer)
+        glGenBuffers(1, &mesh.buffer);
     glBindBuffer(GL_ARRAY_BUFFER, mesh.buffer);
     glBufferData(GL_ARRAY_BUFFER, mesh.count * sizeof(Vertex), mesh.vertices, GL_STATIC_DRAW);
     SDL_free(mesh.vertices);

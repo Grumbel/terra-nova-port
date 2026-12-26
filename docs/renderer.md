@@ -18,7 +18,14 @@ it sets the camera, then `6a2d8` draws the scene.
 | `7ddcc`, `7df24` | Things close to the camera |
 
 At `6a804` the scene is finished. Then the game draws the interface over it.
-In the cockpit the view has 296 × 99 pixels.
+The first rectangle in chunk `02fb` of each helmet file gives the main
+view within the 320 × 200 picture.
+
+| Suit | File | Top left | View in pixels |
+| --- | --- | --- | --- |
+| Standard | `RESHELMN.RES` | 12, 21 | 296 × 99 |
+| Scout | `RESHELMS.RES` | 3, 20 | 314 × 98 |
+| Heavy | `RESHELMH.RES` | 15, 21 | 292 × 99 |
 
 ## Camera
 
@@ -30,8 +37,9 @@ In the cockpit the view has 296 × 99 pixels.
 | `14d2b2`, `14d28e` | Position and matrix in the 3D library |
 
 The library has x = row, y = −height, z = column. Its matrix contains the
-field of view. The focal length is 162.8 pixels across and 135.7 down, as
-pixels are 1.2 times as high as wide.
+field of view. Without zoom the focal length across is 1.1 times half
+the view width. In the Standard suit that gives 162.8 pixels across and
+135.7 down, as pixels are 1.2 times as high as wide.
 
 ## Color
 
@@ -200,9 +208,12 @@ metre from the eyes so that both eyes can focus on the text.
   separately at the current head hit. Its position can then change
   between game frames on the sight, instrument faces and menu screen.
   The game still chooses the cursor shape and handles targeting.
-- The sight stays 10 m away at the angular size of the original view. The
-  opening follows the inside of the painted visors, leaving the rim and the
-  weapon indicator off the sight. Zoom draws a magnified view there.
+- The sight stays 10 m away at the angular size of the original view.
+  Changing suits rebuilds the mesh for the new view centre and pixel
+  size. The weapon indicator and upper controls sit higher in the
+  Scout suit's source picture. The opening follows the inside of the
+  painted visors, leaving the rim and the weapon indicator off the sight.
+  Zoom draws a magnified view there.
 - The suit turns with the game. Both eyes see the same mesh from their own
   positions, with its own depth buffer pass after the world. The full view
   and other layouts retain the complete panel.
@@ -214,7 +225,8 @@ still saves the desktop view. Adding `--vr` to a headless run points the
 mouse on each eye capture. Two poses at the same script time exercise
 cursor movement without advancing the game.
 Run `python3 tests/cockpit.py PROGRAM GAME-DIRECTORY`
-in the development shell to check separation, cameras, aim and the menu.
+in the development shell to check separation in all three suits, cameras,
+aim and the menu.
 
 ## Checked
 
