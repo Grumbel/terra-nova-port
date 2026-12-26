@@ -23,7 +23,7 @@ static const uint16_t mission[COUNT][2] = {
     [SDL_GAMEPAD_BUTTON_SOUTH] = {KEY(SPACE), ALT | KEY(M)},   // Jump jets, follow me
     [SDL_GAMEPAD_BUTTON_EAST] = {KEY(GRAVE), ALT | KEY(H)},    // Crouch, hold fire
     [SDL_GAMEPAD_BUTTON_WEST] = {KEY(5), ALT | KEY(A)},        // Special equipment, attack
-    [SDL_GAMEPAD_BUTTON_NORTH] = {KEY(T), ALT | KEY(T)},       // Next target, attack mine
+    [SDL_GAMEPAD_BUTTON_NORTH] = {KEY(Y), ALT | KEY(T)},       // Next target, attack mine
     [SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER] = {LOCK, CTRL | LOCK}, // Lock on, attack this
     [SDL_GAMEPAD_BUTTON_DPAD_UP] = {KEY(1), KEY(F4)},          // Weapons, entire squad
     [SDL_GAMEPAD_BUTTON_DPAD_LEFT] = {KEY(2), KEY(F1)},        // Members of the squad
@@ -185,10 +185,19 @@ static bool position(const int16_t *axes, float *x, float *y)
     return true;
 }
 
+/* The DOS joystick has its own dead zones, about 22% for turning and
+   35% for walking. Map the usable stick travel to the active range. */
+static float joystick(float value, float dead)
+{
+    if (!value)
+        return 0;
+    return SDL_copysignf(dead, value) + (1 - dead) * value;
+}
+
 /* A key for a direction, which stays down until the stick is well back */
 static void direction(Gamepad *p, int index, float value)
 {
-    hold(p, index, value > (p->held[index] ? .35f : .5f));
+    hold(p, index, value > (p->held[index] ? .25f : .4f));
 }
 
 void gamepad_update(Gamepad *p)
@@ -224,7 +233,6 @@ void gamepad_update(Gamepad *p)
             x = rx, y = ry;
             rx = ry = 0;
         }
-        // The square gives fine control near the middle.
         // Shift only changes the keys for walking, and has to come first.
         if (p->run != p->held[RUN])
             for (int i = STEP_LEFT; i <= BACK; i++)
@@ -232,7 +240,9 @@ void gamepad_update(Gamepad *p)
         hold(p, RUN, p->run);
         direction(p, FORWARD, p->run ? -ly : 0);
         direction(p, BACK, p->run ? ly : 0);
-        guest_joystick(g, rx * SDL_fabsf(rx), p->run ? 0 : ly);
+        // Blend linear and quadratic response for fine turns near centre.
+        float turn = rx * (.5f + .5f * SDL_fabsf(rx));
+        guest_joystick(g, joystick(turn, .22f), p->run ? 0 : joystick(ly, .35f));
         direction(p, STEP_LEFT, -lx);
         direction(p, STEP_RIGHT, lx);
         direction(p, LOOK_UP, -ry);

@@ -12,8 +12,14 @@ $(BUILD)/terranova: $(OBJECTS)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
 
 $(BUILD)/%.o: %.c Makefile
-	@mkdir -p $(BUILD)
+	@mkdir -p $(@D)
 	$(CC) $(ALL_CFLAGS) -c -o $@ $<
+
+$(BUILD)/controls: $(BUILD)/tests/controls.o $(filter-out $(BUILD)/main.o,$(OBJECTS))
+	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
+
+check: $(BUILD)/controls
+	$(BUILD)/controls
 
 install: $(BUILD)/terranova
 	install -Dm755 $< $(PREFIX)/bin/terranova
@@ -21,5 +27,5 @@ install: $(BUILD)/terranova
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: install clean
--include $(OBJECTS:.o=.d)
+.PHONY: check install clean
+-include $(OBJECTS:.o=.d) $(BUILD)/tests/controls.d

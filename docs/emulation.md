@@ -43,7 +43,13 @@ part of normal play. The number is in BL, and BH holds garbage.
 
 The game times the joystick with channel 2 of the timer (`e08df`) and takes the
 position at the start for the middle. Its axes turn and walk. Shift for running
-acts only on the keys: W, X, Z and C. S walks forward.
+acts only on the keys W, X, Z and C. S walks forward.
+
+In a stationary suit on Coastline, turn input of 19% gave no change
+of heading and 23% gave a small turn. Walking started between 35% and
+40%. `gamepad.c` skips those dead zones after removing drift at the
+centre of the physical stick. Without this, squaring the turn input
+left over half the stick travel with almost no effect.
 
 `27f04` runs once per frame of a mission, and in some menus. Missions have 320
 pixels per line and menus 640. Together this tells whether the player controls

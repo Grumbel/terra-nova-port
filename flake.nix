@@ -63,6 +63,7 @@
             env.NIX_CFLAGS_COMPILE =
               "-DSOUNDFONT_PATH=\"${pkgs.soundfont-generaluser-gs}/share/soundfonts/GeneralUser-GS.sf2\"";
             enableParallelBuilding = true;
+            doCheck = true;
             postFixup = ''
               patchelf --add-rpath ${vrLibraries pkgs} "$out/bin/terranova"
             '';
