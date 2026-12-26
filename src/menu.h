@@ -43,6 +43,7 @@ typedef struct {
     int button;
     bool blocked[SDL_GAMEPAD_AXIS_COUNT];
     int stick[2];
+    SDL_JoystickID pad;
     MenuItem page, items[12];
     int row, count, parent, topic;
     char message[60];

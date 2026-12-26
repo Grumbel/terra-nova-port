@@ -362,9 +362,15 @@ bool menu_event(Input *in, const SDL_Event *e)
         m->dirty = true;
         return false;
     case SDL_EVENT_GAMEPAD_ADDED:
+        m->pad = e->gdevice.which;
+        m->dirty = true;
+        return false;
+    case SDL_EVENT_GAMEPAD_REMAPPED:
+        m->dirty = true;
         return false;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
     case SDL_EVENT_GAMEPAD_REMOVED:
+        m->dirty = true;
         SDL_zeroa(m->stick);
         SDL_zeroa(m->blocked);
         if (m->release)
@@ -392,6 +398,10 @@ bool menu_event(Input *in, const SDL_Event *e)
         return true;
     }
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        if (e->gbutton.which && e->gbutton.which != m->pad) {
+            m->pad = e->gbutton.which;
+            m->dirty = true;
+        }
         key = gamepad_key(e->gbutton.button);
         break;
     case SDL_EVENT_KEY_DOWN:

@@ -102,8 +102,10 @@ the window. P still toggles the game's own pause separately.
 Use the D-pad, left stick or arrows to move up and down and adjust values
 with left and right. A, Enter or Space selects. B, Escape or Backspace
 goes back. With the mouse, click a row or its arrows and right-click to
-go back. The two columns show the main suit controls. **Help** has more
-pages for the keyboard, cockpit, squad orders and saving.
+go back. The columns at the edges of the window show the main suit
+controls. Face buttons use the labels SDL reports for your controller,
+with Xbox labels as the fallback. **Help** has more pages for the
+keyboard, cockpit, squad orders and saving.
 
 - **Save** and **Load** take you to the savestates below.
 - **Graphics** switches full screen and the desktop 3D view.

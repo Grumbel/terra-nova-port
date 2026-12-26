@@ -132,16 +132,122 @@ static void center(SDL_Renderer *r, int y, int rgb, const char *line)
     text(r, MENU_W / 2 - 4 * (int)strlen(line), y, rgb, line);
 }
 
-static void legend(SDL_Renderer *r, int x, const char *title, const char *const entries[][2])
+static void disk(SDL_Renderer *r, int x, int y, int radius, int rgb)
+{
+    for (int i = -radius; i <= radius; i++) {
+        int half = SDL_roundf(SDL_sqrtf(radius * radius - i * i));
+        box(r, x - half, y + i, 2 * half + 1, 1, rgb);
+    }
+}
+
+/* SDL supplies physical button labels. Draw them in the same pixel grid
+   as the font, including on controllers with shapes instead of letters. */
+static void face(SDL_Renderer *r, SDL_Gamepad *pad, int button, int x, int y)
+{
+    static const int colors[] = {0x82e6a8, 0xff867a, 0x7bbaff, GOLD};
+    SDL_GamepadButtonLabel label =
+        pad ? SDL_GetGamepadButtonLabel(pad, button) : SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN;
+    if (!label)
+        label = SDL_GAMEPAD_BUTTON_LABEL_A + button;
+    int rgb = label >= SDL_GAMEPAD_BUTTON_LABEL_CROSS ? colors[button]
+                                                      : colors[label - SDL_GAMEPAD_BUTTON_LABEL_A];
+    disk(r, x, y + 1, 7, LINE);
+    disk(r, x, y, 7, rgb);
+    color(r, INK);
+    switch (label) {
+    case SDL_GAMEPAD_BUTTON_LABEL_CROSS:
+        SDL_RenderLine(r, x - 3, y - 3, x + 3, y + 3);
+        SDL_RenderLine(r, x - 3, y + 3, x + 3, y - 3);
+        break;
+    case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE:
+        disk(r, x, y, 4, INK);
+        disk(r, x, y, 3, rgb);
+        break;
+    case SDL_GAMEPAD_BUTTON_LABEL_SQUARE:
+        SDL_RenderRect(r, &(SDL_FRect){x - 3, y - 3, 7, 7});
+        break;
+    case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE:
+        SDL_RenderLines(r, (SDL_FPoint[]){{x, y - 4}, {x - 4, y + 3}, {x + 4, y + 3}, {x, y - 4}},
+                        4);
+        break;
+    default:
+        text(r, x - 3, y - 3, INK, (char[]){"ABXY"[label - SDL_GAMEPAD_BUTTON_LABEL_A], 0});
+    }
+}
+
+enum {
+    LEFT_STICK = 10,
+    RIGHT_STICK,
+    LEFT_CLICK,
+    RIGHT_CLICK,
+    MAP_BUTTON,
+    AIM,
+    FIRE_BUTTON,
+    LOCK_BUTTON,
+    WEAPONS,
+    ORDERS
+};
+
+static void stick(SDL_Renderer *r, int x, int y, const char *name)
+{
+    disk(r, x, y, 7, AQUA);
+    disk(r, x, y, 6, LINE);
+    text(r, x - 3, y - 3, WHITE, name);
+}
+
+static void glyph(SDL_Renderer *r, SDL_Gamepad *pad, int x, int y, int button)
+{
+    if (button < 4)
+        face(r, pad, button, x, y);
+    else if (button <= RIGHT_CLICK) {
+        stick(r, x, y, button == LEFT_STICK || button == LEFT_CLICK ? "L" : "R");
+        if (button >= LEFT_CLICK)
+            text(r, x + 13, y - 3, GOLD, "Click");
+    } else if (button == MAP_BUTTON) {
+        color(r, AQUA);
+        SDL_RenderRect(r, &(SDL_FRect){x - 7, y - 5, 10, 8});
+        box(r, x - 3, y - 2, 10, 8, INK);
+        color(r, AQUA);
+        SDL_RenderRect(r, &(SDL_FRect){x - 3, y - 2, 10, 8});
+        text(r, x + 13, y - 3, GOLD, "Back");
+    } else if (button == WEAPONS) {
+        box(r, x - 7, y - 2, 15, 5, AQUA);
+        box(r, x - 2, y - 7, 5, 15, AQUA);
+        box(r, x - 1, y - 1, 3, 3, LINE);
+    } else {
+        const char *name = button == AIM           ? "LT"
+                           : button == FIRE_BUTTON ? "RT"
+                           : button == LOCK_BUTTON ? "RB"
+                                                   : "LB";
+        int h = button == AIM || button == FIRE_BUTTON ? 14 : 11;
+        box(r, x - 7, y - h / 2, 17, h, AQUA);
+        box(r, x - 9, y - h / 2 + 2, 21, h - 4, AQUA);
+        text(r, x - 6, y - 3, INK, name);
+        if (button == ORDERS)
+            text(r, x + 16, y - 3, GOLD, "Hold");
+        if (button == AIM) {
+            text(r, x + 16, y - 3, GOLD, "+");
+            stick(r, x + 35, y, "R");
+        }
+    }
+}
+
+typedef struct {
+    int button;
+    const char *action;
+} Binding;
+
+static void legend(SDL_Renderer *r, SDL_Gamepad *pad, int x, const char *title,
+                   const Binding *entries)
 {
     box(r, x, 58, 112, 249, INK);
     box(r, x, 58, 112, 2, AQUA);
-    text(r, x + 7, 68, AQUA, title);
+    text(r, x + 6, 68, AQUA, title);
     for (int i = 0; i < 7; i++) {
-        int y = 84 + 31 * i;
-        box(r, x + 6, y, 100, 1, LINE);
-        text(r, x + 6, y + 7, GOLD, entries[i][0]);
-        text(r, x + 6, y + 18, WHITE, entries[i][1]);
+        int y = 82 + 32 * i;
+        box(r, x + 5, y, 102, 1, LINE);
+        glyph(r, pad, x + 14, y + 10, entries[i].button);
+        text(r, x + 5, y + 21, WHITE, entries[i].action);
     }
 }
 
@@ -269,24 +375,26 @@ static void slots(Input *in, SDL_Renderer *r)
     }
 }
 
-/* The same bitmap goes to the desktop and both eyes. */
-static bool paint(Input *in)
+/* Keep the 480x360 panel centered. Extend the transparent margins on
+   desktop so the two legends stay at the edges even in very wide windows. */
+static bool paint(Input *in, int width)
 {
-    static const char *const suit[][2] = {
-        {"L stick", "Walk / strafe"},
-        {"L stick click", "Run"},
-        {"R stick", "Turn / look"},
-        {"R stick click", "Center view"},
-        {"A", "Jump jets"},
-        {"B", "Crouch"},
-        {"Back", "Map"},
-    };
-    static const char *const combat[][2] = {
-        {"LT + R stick", "Aim cursor"}, {"RT", "Fire"},          {"RB", "Lock target"},
-        {"Y", "Next target"},           {"D-pad", "Weapon 1-4"}, {"X", "Special gear"},
-        {"Hold LB", "Squad orders"},
-    };
-    SDL_Surface *surface = SDL_CreateSurface(MENU_W, MENU_H, SDL_PIXELFORMAT_RGBA32);
+    static const Binding suit[] = {{LEFT_STICK, "Walk / strafe"},
+                                   {LEFT_CLICK, "Run"},
+                                   {RIGHT_STICK, "Turn / look"},
+                                   {RIGHT_CLICK, "Center view"},
+                                   {SDL_GAMEPAD_BUTTON_SOUTH, "Jump jets"},
+                                   {SDL_GAMEPAD_BUTTON_EAST, "Crouch"},
+                                   {MAP_BUTTON, "Map"}};
+    static const Binding combat[] = {
+        {AIM, "Aim cursor"},          {FIRE_BUTTON, "Fire"},
+        {LOCK_BUTTON, "Lock target"}, {SDL_GAMEPAD_BUTTON_NORTH, "Next target"},
+        {WEAPONS, "Weapon 1-4"},      {SDL_GAMEPAD_BUTTON_WEST, "Special gear"},
+        {ORDERS, "Squad orders"}};
+    Menu *m = &in->menu;
+    SDL_Gamepad *pad = m->pad ? SDL_GetGamepadFromID(m->pad) : NULL;
+    bool states = m->page == SAVE || m->page == LOAD;
+    SDL_Surface *surface = SDL_CreateSurface(width, MENU_H, SDL_PIXELFORMAT_RGBA32);
     if (!surface)
         return false;
     SDL_Renderer *r = SDL_CreateSoftwareRenderer(surface);
@@ -296,30 +404,38 @@ static bool paint(Input *in)
     }
     SDL_SetRenderDrawColor(r, 0, 0, 0, 90);
     SDL_RenderClear(r);
-    box(r, 126, 8, 228, 44, INK);
+    if (!states) {
+        legend(r, pad, 0, "MOVEMENT", suit);
+        legend(r, pad, width - 112, "COMBAT", combat);
+    }
+    box(r, (width - 228) / 2, 8, 228, 44, INK);
     SDL_SetRenderScale(r, 2, 2);
-    text(r, 80, 7, WHITE, "TERRA NOVA");
+    text(r, width / 4 - 40, 7, WHITE, "TERRA NOVA");
     SDL_SetRenderScale(r, 1, 1);
+    SDL_SetRenderViewport(r, &(SDL_Rect){(width - MENU_W) / 2, 0, MENU_W, MENU_H});
     center(r, 36, AQUA, "STRIKE FORCE CENTAURI");
     for (int i = 0; i < 3; i++) {
         box(r, 134 + i * 6, 16, 3, 10, AQUA);
         box(r, 331 + i * 6, 16, 3, 10, AQUA);
     }
-    if (in->menu.page == SAVE || in->menu.page == LOAD)
+    if (states)
         slots(in, r);
-    else {
-        legend(r, 7, "MOVEMENT", suit);
-        legend(r, 361, "COMBAT", combat);
-        panel(in, r);
-    }
-    box(r, 7, 314, 466, 30, INK);
-    if (*in->menu.message)
-        center(r, 325, GOLD, in->menu.message);
-    else if (menu_slot(&in->menu, in->menu.row) &&
-             (in->menu.page == SAVE || in->menu.page == LOAD))
-        center(r, 325, AQUA, "X/Del Remove   A/Enter Select   B/Esc Back");
     else
-        center(r, 325, AQUA, "Up/Down Move  Left/Right Set  A/Enter Select  B/Esc Back");
+        panel(in, r);
+    box(r, 7, 314, 466, 30, INK);
+    if (*m->message)
+        center(r, 325, GOLD, m->message);
+    else {
+        if (states && menu_slot(m, m->row)) {
+            face(r, pad, SDL_GAMEPAD_BUTTON_WEST, 52, 329);
+            text(r, 65, 325, AQUA, "/ Del  Remove");
+        } else
+            text(r, 21, 325, AQUA, states ? "Up/Down Move" : "Up/Down Move   L/R Set");
+        face(r, pad, SDL_GAMEPAD_BUTTON_SOUTH, 232, 329);
+        text(r, 245, 325, WHITE, "/ Enter Select");
+        face(r, pad, SDL_GAMEPAD_BUTTON_EAST, 367, 329);
+        text(r, 380, 325, WHITE, "/ Esc Back");
+    }
     SDL_DestroyRenderer(r);
     SDL_FlipSurface(surface, SDL_FLIP_VERTICAL);
     if (!texture)
@@ -328,7 +444,7 @@ static bool paint(Input *in)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
                     in->menu.headset ? GL_LINEAR : GL_NEAREST);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, MENU_W, MENU_H, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, MENU_H, 0, GL_RGBA, GL_UNSIGNED_BYTE,
                  surface->pixels);
     SDL_DestroySurface(surface);
     return true;
@@ -363,22 +479,25 @@ void menu_draw(Input *in, int width, int height, const Eye *head, const Eye *eye
 {
     if (!in->menu.open || width <= 0 || height <= 0)
         return;
+    static int painted;
+    float scale = menu_scale(width, height);
+    int logical = eye ? MENU_W : SDL_max(MENU_W, (int)SDL_roundf(width / scale));
     if (!eye)
         menu_picture(&in->menu, width, height);
-    if (in->menu.dirty || !texture) {
-        if (!paint(in)) {
+    if (in->menu.dirty || !texture || painted != logical) {
+        if (!paint(in, logical)) {
             fprintf(stderr, "Port menu: %s\n", SDL_GetError());
             menu_resume(in);
             return;
         }
+        painted = logical;
         in->menu.dirty = false;
     }
     glViewport(0, 0, width, height);
     if (eye)
         stereo_overlay(head, eye, texture, (float)MENU_W / MENU_H);
     else {
-        float scale = menu_scale(width, height);
-        float x = MENU_W * scale / width, y = MENU_H * scale / height;
+        float x = 1, y = MENU_H * scale / height;
         const float corners[4][4] = {{-x, -y, 0, 1}, {x, -y, 0, 1}, {-x, y, 0, 1}, {x, y, 0, 1}};
         render_texture(texture, corners);
     }
