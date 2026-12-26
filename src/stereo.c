@@ -1,5 +1,6 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
 #include "stereo.h"
+#include "cockpit.h"
 #include <math.h>
 
 static const float cells_per_meter = 1 / 0.75f; // Eyes are 3.7 cells above the ground.
@@ -11,6 +12,8 @@ static struct {
     const Frame *frame;
     bool world; // The scene is around the player
     GLuint panel;
+    bool helmet;
+    float axes[3][3];
     /* The suit: position in cells and heading as the direction in front of it.
        The game draws fewer frames than the headset, so move from the last one
        to the newest. */
@@ -82,7 +85,7 @@ static void move_suit(const Scene *s, bool was_there)
 static void place_cockpit(const Frame *f)
 {
     const Scene *s = &f->scenes[0];
-    float axes[3][3]; // Of the camera of the game, in the room
+    float (*axes)[3] = st.axes; // Of the camera of the game, in the room
     for (int i = 0; i < 3; i++) {
         const float v[3] = {s->camera[0][i], s->camera[1][i], s->camera[2][i]};
         float length = sqrtf(dot(v, v));
@@ -93,6 +96,7 @@ static void place_cockpit(const Frame *f)
     float pixel = cockpit_distance / (lens * s->width / 2);
     float left = -(s->left + s->width / 2.0f) * pixel;
     float top = (s->top + s->height / 2.0f) * pixel * pixel_aspect;
+    st.helmet = cockpit_prepare(f, cockpit_distance, pixel, pixel_aspect);
     for (int i = 0; i < 3; i++) {
         st.corner[i] = axes[0][i] * left + axes[1][i] * top + axes[2][i] * cockpit_distance;
         st.across[i] = axes[0][i] * f->picture.width * pixel;
@@ -128,6 +132,7 @@ static void arrange(Capture *c)
     const Scene *s = &st.frame->scenes[0];
     bool was_there = st.world, zoomed = false;
     st.world = s->valid;
+    st.helmet = false;
     if (s->valid) {
         // With zoom, the view is a picture in the cockpit.
         float zoom = hypotf(hypotf(s->camera[0][0], s->camera[1][0]), s->camera[2][0]) /
@@ -170,6 +175,12 @@ static void draw_world(Capture *c, const Eye *eye, const float window[4])
     render_scene(c, st.frame, &v);
 }
 
+static void to_suit(const float v[3], float out[3])
+{
+    for (int i = 0; i < 3; i++)
+        out[i] = dot(v, st.axes[i]);
+}
+
 void stereo_draw(Capture *c, const Eye *eye, int width, int height)
 {
     float w = eye->right - eye->left, h = eye->top - eye->bottom;
@@ -182,6 +193,14 @@ void stereo_draw(Capture *c, const Eye *eye, int width, int height)
         return;
     if (st.world)
         draw_world(c, eye, window);
+    if (st.helmet) {
+        Eye local = *eye;
+        to_suit(eye->position, local.position);
+        for (int i = 0; i < 3; i++)
+            to_suit(eye->axes[i], local.axes[i]);
+        cockpit_draw(&local, window, st.panel);
+        return;
+    }
     float corners[4][4];
     for (int i = 0; i < 4; i++) {
         float p[3];
@@ -198,6 +217,13 @@ void stereo_draw(Capture *c, const Eye *eye, int width, int height)
 
 bool stereo_point(const float origin[3], const float direction[3], float *x, float *y)
 {
+    if (st.helmet) {
+        float from[3], ray[3];
+        to_suit(origin, from);
+        to_suit(direction, ray);
+        if (cockpit_point(from, ray, x, y))
+            return true;
+    }
     const float *a = st.across, *d = st.down, margin = 0.15f;
     float normal[3], p[3];
     for (int i = 0; i < 3; i++)
@@ -212,7 +238,34 @@ bool stereo_point(const float origin[3], const float direction[3], float *x, flo
     *y = dot(p, d) / dot(d, d);
     if (distance <= 0 || *x < -margin || *x > 1 + margin || *y < -margin || *y > 1 + margin)
         return false;
+    if (st.helmet)
+        return cockpit_on_sight(*x, *y);
     *x = SDL_clamp(*x, 0.f, 1.f);
     *y = SDL_clamp(*y, 0.f, 1.f);
     return true;
+}
+
+void stereo_preview(Capture *c, int side, int width, int height)
+{
+    float yaw = c->look.yaw * 2 * SDL_PI_F, pitch = c->look.pitch * 2 * SDL_PI_F;
+    float x = sinf(yaw), z = cosf(yaw), y = sinf(pitch), h = cosf(pitch);
+    Eye eye = {.position = {side * 0.032f * z, 0, side * 0.032f * x},
+               .axes = {{z, 0, x}, {-x * y, h, z * y}, {-x * h, -y, z * h}},
+               .left = -1.2f,
+               .right = 1.2f,
+               .bottom = -0.9f,
+               .top = 0.9f};
+    bool fresh;
+    st.frame = render_update(c, &fresh);
+    arrange(c);
+    // No interpolation between scripted frames.
+    memcpy(st.now_position, st.position, sizeof st.position);
+    memcpy(st.now_front, st.front, sizeof st.front);
+    stereo_draw(c, &eye, width, height);
+}
+
+void stereo_quit(void)
+{
+    cockpit_quit();
+    memset(&st, 0, sizeof st);
 }

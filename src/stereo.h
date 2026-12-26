@@ -4,8 +4,7 @@
 
 /* The game for a headset. Its room has x to the right, y up and z back, in
    meters, with the middle where the head was at the start. The world is around
-   it, and the interface a surface in it. In missions that surface follows the
-   view of the game, so that its cursor points to the right place. */
+   it. The instruments follow the suit and the sight stays on the target. */
 typedef struct {
     float position[3], axes[3][3];  // To the right, up and back
     float left, right, bottom, top; // Tangents
@@ -15,6 +14,9 @@ typedef struct {
 void stereo_update(Capture *c, const Eye eyes[2]);
 /* Into the current framebuffer */
 void stereo_draw(Capture *c, const Eye *eye, int width, int height);
-/* Where a ray meets the picture, as fractions from the top left. Returns false
-   if that is well outside. */
+/* Map a ray through an instrument or the sight back to the original picture,
+   as fractions from the top left. */
 bool stereo_point(const float origin[3], const float direction[3], float *x, float *y);
+/* For headless scripts. Draw the left (-1) or right (+1) eye at the last look. */
+void stereo_preview(Capture *c, int side, int width, int height);
+void stereo_quit(void);

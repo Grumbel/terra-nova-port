@@ -57,9 +57,11 @@ options.
 ## Headset
 
 Start the OpenXR runtime, such as SteamVR or Monado, and then the port with
-`--vr`. In missions you sit in the suit and look around freely. The cockpit
-stays in front of you and follows the view of the game. Menus and maps are a
-screen. The window shows the left eye.
+`--vr`. In missions you can look around inside the XR-5 helmet. Look up for
+the compass and gauges, or down for squad communications, the map and weapon
+status. Press B on the keyboard to put the three camera feeds on those
+displays. G switches to the game's full view. Menus and the large map appear
+on a screen. The window shows the left eye.
 
 The right controller points at the cockpit and moves the cursor. The rest is as
 on a gamepad:

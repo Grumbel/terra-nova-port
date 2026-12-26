@@ -3,6 +3,7 @@
 #include "input.h"
 #include "render.h"
 #include "script.h"
+#include "stereo.h"
 #include "vr.h"
 #include <errno.h>
 #include <getopt.h>
@@ -62,6 +63,7 @@ static void close_window(Host *h)
 {
     if (h->context) {
         vr_close();
+        stereo_quit();
         render_quit();
         SDL_GL_DestroyContext(h->context);
     }
@@ -69,11 +71,15 @@ static void close_window(Host *h)
 }
 
 /* For scripts: draw what the window or the headset would show. */
-static void shot(void *user, const char *path)
+static void shot(void *user, const char *path, int eye)
 {
     Host *h = user;
     int width, height;
     if (h->saved) {
+        if (eye) {
+            fprintf(stderr, "Scripted eyes need --headless\n");
+            return;
+        }
         SDL_SetAtomicPointer(&h->shot_path, (void *)path);
         SDL_WaitSemaphoreTimeout(h->saved, 5000);
         SDL_SetAtomicPointer(&h->shot_path, NULL);
@@ -84,7 +90,10 @@ static void shot(void *user, const char *path)
         return;
     }
     SDL_GetWindowSizeInPixels(h->window, &width, &height);
-    render_draw(&h->guest.capture, width, height);
+    if (eye)
+        stereo_preview(&h->guest.capture, eye, width, height);
+    else
+        render_draw(&h->guest.capture, width, height);
     if (!render_save(path, width, height))
         fprintf(stderr, "%s: %s\n", path, SDL_GetError());
 }

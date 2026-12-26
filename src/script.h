@@ -7,6 +7,7 @@
    axis NUMBER VALUE, pad NUMBER, hold NUMBER, free NUMBER, save FILE, quit,
    shot FILE (as in the window), drawn FILE (the same by the game), view 0 (that of the game) or 1 (OpenGL),
    look YAW PITCH (record the scene for a head that looks there, in degrees).
+   With --headless, left FILE or right FILE saves that eye at the last look.
    Numbers of axes and gamepad buttons are those of SDL. */
 typedef struct {
     uint64_t ms;
@@ -17,7 +18,7 @@ typedef struct {
 typedef struct {
     ScriptLine lines[256];
     int count, next;
-    void (*shot)(void *user, const char *path);
+    void (*shot)(void *user, const char *path, int eye);
     void *shot_user;
 } Script;
 

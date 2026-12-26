@@ -77,8 +77,10 @@ void script_run(Script *s, Guest *g, Gamepad *pad)
             static Picture picture;
             if (!video_copy(&g->video, &picture) || !picture_save(&picture, l->text))
                 fprintf(stderr, "%s: %s\n", l->text, SDL_GetError());
-        } else if (!strcmp(l->action, "shot") && s->shot) {
-            s->shot(s->shot_user, l->text);
+        } else if (s->shot && (!strcmp(l->action, "shot") || !strcmp(l->action, "left") ||
+                               !strcmp(l->action, "right"))) {
+            int eye = *l->action == 'l' ? -1 : *l->action == 'r' ? 1 : 0;
+            s->shot(s->shot_user, l->text, eye);
         } else if (!strcmp(l->action, "drawn")) {
             capture_save_drawn(&g->capture, l->text);
         } else if (!strcmp(l->action, "view")) {

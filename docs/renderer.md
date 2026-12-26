@@ -159,8 +159,6 @@ game. Any camera can draw the scene, so the headset has its own frame rate.
 - The library takes one zoom, and the other one follows from the height of a
   pixel (`[14a8cc]`), which changes meanwhile.
 - A camera has its heading at C and the pitch at 16. Positive looks down.
-- The cockpit is a surface 10 m away, as large as the view of the game, so that
-  the crosshair is on the target. With zoom, it shows the view as a picture.
 - A cell counts as 0.75 m, as the eyes are 3.7 cells above the ground.
 - Between two frames of the game, the suit moves on evenly.
 
@@ -171,8 +169,31 @@ shell. The runtime also takes an old OpenGL error for its own, so none is left
 when it is called. It writes its reasons to `logs/xrclient_terranova.txt` of
 Steam. While the headset is in standby, it asks for no pictures.
 
-`look YAW PITCH` in a script records for a head without a headset. A `shot` then
-shows the view of the game as always.
+### Inside the suit
+
+The [manual](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/368600/manuals/Manual.pdf#page=21)
+describes the helmet displays. The installation's `_Extras/Armour Schematic.jpg`
+shows the proportions of the powered armour and the `SFC_PBA` pictures in
+`Image Collection` show its colours and optics. The model in `cockpit.c` uses
+a wraparound brow, dark green plates, ribbed seals and a raised weapon
+indicator. The spacing is a VR adaptation. The instruments sit roughly a
+metre from the eyes so that both eyes can focus on the text.
+
+- The game still draws the instruments and the extra views. The faces of the
+  helmet sample regions of the finished panel texture. Panel positions and
+  angles also give the intersections for the right controller.
+- The sight stays 10 m away at the angular size of the original view. The
+  opening follows the inside of the painted visors, leaving the rim and the
+  weapon indicator off the sight. Zoom draws a magnified view there.
+- The suit turns with the game. Both eyes see the same mesh from their own
+  positions, with its own depth buffer pass after the world. The full view
+  and other layouts retain the complete panel.
+
+With `--headless`, `look YAW PITCH` records for a head looking right and up by
+those angles in degrees. Allow a frame for the game to collect the scene.
+`left FILE` and `right FILE` save the eyes with 64 mm separation. `shot FILE`
+still saves the desktop view. Run `python3 tests/cockpit.py PROGRAM GAME-DIRECTORY`
+in the development shell to check stereo separation and the camera displays.
 
 ## Checked
 
@@ -199,5 +220,9 @@ with the same frames in the game.
 - The game still draws its own view, which takes most of the time.
 - With a headset, an object under the cursor is not found while the head looks
   elsewhere, and quick turns show objects at the edge a moment late.
+- On Coastline the wide view can crash in the game's terrain code at
+  `7d53c`. With the three cameras on, changing `look 0 -29` to `look 40 0`
+  can leave a visible cell with an uninitialised corner index at `[223c34]`.
+  This also happens without drawing the eyes.
 - Images of people and trees face the camera of the recording, not each eye.
 - Not examined: maps at night, planets on the horizon.
