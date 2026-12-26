@@ -87,15 +87,22 @@ int main(void)
     g.now = g.drawn = SDL_NS_PER_SECOND;
     g.mouse = (Mouse){.max_x = 638, .max_y = 199, .x = 320, .y = 75};
 
-    // Drift, then a short push on each stick, then a full turn.
+    // Drift, then a short push on each stick.
     axis(&in, SDL_GAMEPAD_AXIS_LEFTY, -2000);
     axis(&in, SDL_GAMEPAD_AXIS_RIGHTX, 3000);
     assert(!g.gameport.axes[0] && !g.gameport.axes[1]);
     axis(&in, SDL_GAMEPAD_AXIS_LEFTY, -12000);
     axis(&in, SDL_GAMEPAD_AXIS_RIGHTX, 12000);
     assert(g.gameport.axes[1] < -.4f && g.gameport.axes[0] > .23f && g.gameport.axes[0] < .5f);
+
+    // SDL stick up is negative Y. Walking and turning are independent.
     axis(&in, SDL_GAMEPAD_AXIS_RIGHTX, 32767);
-    assert(g.gameport.axes[0] == 1);
+    axis(&in, SDL_GAMEPAD_AXIS_LEFTY, 32767);
+    assert(g.gameport.axes[1] == 1 && g.gameport.axes[0] == 1);
+    axis(&in, SDL_GAMEPAD_AXIS_LEFTY, 0);
+    assert(!g.gameport.axes[1] && g.gameport.axes[0] == 1);
+    axis(&in, SDL_GAMEPAD_AXIS_LEFTY, -32768);
+    assert(g.gameport.axes[1] == -1 && g.gameport.axes[0] == 1);
 
     // LT lends the stick to the cursor. Releasing it restores the sight.
     g.now += 50 * SDL_NS_PER_MS;

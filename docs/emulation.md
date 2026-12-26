@@ -58,4 +58,7 @@ the suit, which selects the functions of the gamepad.
 ## Settings
 
 The first start copies `TN.CFG` with `midi_num 12` (General MIDI), `digi_num 3`
-(Sound Blaster 16) and `joystick 0`.
+(Sound Blaster 16) and `joystick 0` (standard joystick). Versions before
+gamepad support copied `joystick 3` from the installation. That setting
+disables walking and turning with the sticks. On startup the port changes
+that digit to `0` in the saved copy and leaves the other settings alone.

@@ -39,9 +39,10 @@ check() { # check NAME same|differ PICTURE PICTURE
 { echo "$mission"; echo '30000 save @a.png
 31500 save @b.png
 31600 quit'; } | play idle &
-{ echo "$mission"; echo '28000 axis 1 32767
+walk='28000 axis 1 -32768
 30000 save @a.png
-30100 quit'; } | play walk &
+30100 quit'
+{ echo "$mission"; echo "$walk"; } | play walk &
 # The first of these runs has failing divisions.
 { echo "$mission"; echo '28000 axis 0 32767
 31600 pad 7
@@ -83,7 +84,16 @@ check() { # check NAME same|differ PICTURE PICTURE
 28500 click 0
 30000 quit'; } | play save &
 wait
-check 'the stick walks' differ idle-a.png walk-a.png
+check 'the left stick walks forward' differ idle-a.png walk-a.png
+
+# Earlier versions kept the installation's disabled joystick in TN.CFG.
+# Keep a blank line to catch accidental rewrites of unrelated settings.
+mkdir -p "$work/legacy/TNOVA"
+{ printf '\r\n'; cat "$work/idle/TNOVA/TN.CFG"; } > "$work/expected.cfg"
+sed 's/^joystick 0/joystick 3/' "$work/expected.cfg" > "$work/legacy/TNOVA/TN.CFG"
+{ echo "$mission"; echo "$walk"; } | play legacy
+check 'only the old joystick setting changes' same expected.cfg legacy/TNOVA/TN.CFG
+check 'the stick walks forward with an old save' same walk-a.png legacy-a.png
 check 'the pause stops the mission' same strafe-a.png strafe-b.png
 check 'the mission goes on after it' differ strafe-b.png strafe-c.png
 check 'OpenGL draws the view' differ opengl-a.png opengl-b.png

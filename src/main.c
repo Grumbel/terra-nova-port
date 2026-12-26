@@ -184,6 +184,27 @@ static bool default_directory(char *out, size_t size, const char *variable, cons
     return n < (int)size;
 }
 
+/* Before gamepad support we copied the installation's "joystick 3",
+   which ignores both axes. Change just that digit in the saved copy. */
+static bool upgrade_joystick(FILE *file)
+{
+    char *line = NULL;
+    size_t capacity = 0;
+    ssize_t length;
+    bool ok = true;
+    while ((length = getline(&line, &capacity, file)) >= 0) {
+        const char *space = " \t\r\n";
+        char *name = strtok(line, space);
+        char *value = strtok(NULL, space);
+        if (name && !strcmp(name, "joystick") && value && !strcmp(value, "3")) {
+            ok = !fseek(file, value - line - length, SEEK_CUR) && fputc('0', file) != EOF;
+            break;
+        }
+    }
+    free(line);
+    return ok && !ferror(file);
+}
+
 /* On the first start, copy the settings of the installation and choose the
    devices that the host provides. */
 static bool make_settings(Dos *dos)
@@ -191,10 +212,20 @@ static bool make_settings(Dos *dos)
     static const char path[] = "TNOVA/TN.CFG", *const names[] = {"midi_num ", "digi_num ", "joystick "};
     static const int cards[] = {12, 3, 0}; // General MIDI, Sound Blaster 16, standard joystick
     char host[1100];
-    struct stat info;
     snprintf(host, sizeof host, "%s/%s", dos->saves, path);
-    if (!stat(host, &info))
-        return true;
+    FILE *saved = fopen(host, "r+b");
+    if (saved) {
+        bool ok = upgrade_joystick(saved);
+        if (fclose(saved))
+            ok = false;
+        if (!ok)
+            perror(host);
+        return ok;
+    }
+    if (errno != ENOENT) {
+        perror(host);
+        return false;
+    }
     size_t size;
     char *text = (char *)dos_load(dos, "C:\\TNOVA\\TN.CFG", &size);
     if (!text) {
