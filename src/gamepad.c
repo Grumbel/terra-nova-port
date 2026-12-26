@@ -147,9 +147,16 @@ void gamepad_event(Gamepad *p, const SDL_Event *e)
 {
     SDL_LockMutex(p->guest->lock);
     switch (e->type) {
-    case SDL_EVENT_GAMEPAD_ADDED:
-        SDL_OpenGamepad(e->gdevice.which);
+    case SDL_EVENT_GAMEPAD_ADDED: {
+        SDL_Gamepad *pad = SDL_OpenGamepad(e->gdevice.which);
+        if (pad) {
+            char guid[33];
+            SDL_GUIDToString(SDL_GetJoystickGUIDForID(e->gdevice.which), guid, sizeof guid);
+            fprintf(stderr, "Gamepad: %s (%s)\n", SDL_GetGamepadName(pad), guid);
+        } else
+            fprintf(stderr, "Cannot open gamepad: %s\n", SDL_GetError());
         break;
+    }
     case SDL_EVENT_GAMEPAD_REMOVED:
         SDL_CloseGamepad(SDL_GetGamepadFromID(e->gdevice.which));
         release(p);

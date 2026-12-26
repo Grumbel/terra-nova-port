@@ -22,6 +22,7 @@ quarters. The description may stay empty.
 - `--vr` plays with a headset, see below.
 - `--original` starts with the 3D view as the game draws it. Alt+O switches.
 - `--saves DIR`, `--cd FILE` and `--soundfont FILE` choose other files.
+- `--show-paths` prints the startup paths and their sources without starting the game.
 - `--help` lists the rest. Arguments after `--` go to the game.
 
 The first click captures the mouse, and Ctrl+F10 releases it. The options (O)

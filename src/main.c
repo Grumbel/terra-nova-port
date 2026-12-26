@@ -9,6 +9,7 @@
 #include <getopt.h>
 #include <stdlib.h>
 #include <sys/stat.h>
+#include <sys/utsname.h>
 
 typedef struct {
     Guest guest;
@@ -57,7 +58,19 @@ static bool open_window(Host *h, SDL_WindowFlags flags)
             h->window = NULL;
         }
     }
-    return h->window && render_init();
+    if (!h->window || !render_init())
+        return false;
+    int w, hgt, pw, ph;
+    SDL_GetWindowSize(h->window, &w, &hgt);
+    SDL_GetWindowSizeInPixels(h->window, &pw, &ph);
+    fprintf(stderr, "Window: %dx%d, %dx%d pixels, %s\n", w, hgt, pw, ph,
+            flags & SDL_WINDOW_HIDDEN                               ? "offscreen"
+            : SDL_GetWindowFlags(h->window) & SDL_WINDOW_FULLSCREEN ? "full screen"
+                                                                    : "windowed");
+    fprintf(stderr, "GPU: %s, %s\nGL: %s, GLSL %s\n", glGetString(GL_VENDOR),
+            glGetString(GL_RENDERER), glGetString(GL_VERSION),
+            glGetString(GL_SHADING_LANGUAGE_VERSION));
+    return true;
 }
 
 static void close_window(Host *h)
@@ -143,8 +156,8 @@ static void window(Host *h)
             if (e.type == SDL_EVENT_QUIT)
                 guest_quit(&h->guest);
             else if (alt && e.key.key == SDLK_RETURN)
-                SDL_SetWindowFullscreen(h->window, !(SDL_GetWindowFlags(h->window) &
-                                                     SDL_WINDOW_FULLSCREEN));
+                SDL_SetWindowFullscreen(h->window,
+                                        !(SDL_GetWindowFlags(h->window) & SDL_WINDOW_FULLSCREEN));
             else if (alt && e.key.key == SDLK_O) {
                 if (!e.key.repeat)
                     SDL_SetAtomicInt(original, !SDL_GetAtomicInt(original));
@@ -169,19 +182,62 @@ static void usage(void)
          "  --headless      no window, and time that does not wait\n"
          "  --script FILE   play back input and save pictures\n"
          "  --trace         log files and calls\n"
+         "  --show-paths    print paths and exit without starting the game\n"
          "  --help          show this help");
 }
 
-static bool default_directory(char *out, size_t size, const char *variable, const char *fallback,
-                              const char *name)
+static bool directory(char *out, size_t size, const char *path, const char *variable,
+                      const char *fallback, const char *name, const char **source)
 {
     const char *base = getenv(variable), *home = getenv("HOME");
     int n;
-    if (base && *base == '/')
+    if (path)
+        n = snprintf(out, size, "%s", path);
+    else if (base && *base == '/') {
+        *source = variable;
         n = snprintf(out, size, "%s/%s", base, name);
-    else
-        n = snprintf(out, size, "%s/%s/%s", home ? home : ".", fallback, name);
-    return n < (int)size;
+    } else if (home && *home == '/') {
+        *source = "default";
+        n = snprintf(out, size, "%s/%s/%s", home, fallback, name);
+    } else {
+        fprintf(stderr, "No absolute path in %s or HOME\n", variable);
+        return false;
+    }
+    if (n > 0 && n < (int)size)
+        return true;
+    fprintf(stderr, "Empty or too long path from %s\n", *source);
+    return false;
+}
+
+static void show_path(FILE *out, const char *label, const char *path, const char *source)
+{
+    char *cwd = *path == '/' ? NULL : SDL_GetCurrentDirectory();
+    fprintf(out, "%s: %s%s (%s)\n", label, cwd ? cwd : "", path, source);
+    SDL_free(cwd);
+}
+
+static void report_system(void)
+{
+    struct utsname system;
+    int v = SDL_GetVersion();
+    fputs("Terra Nova: Strike Force Centauri for Linux\n", stderr);
+    if (!uname(&system))
+        fprintf(stderr, "System: %s %s %s, %d CPUs, %d MiB RAM\n", system.sysname, system.release,
+                system.machine, SDL_GetNumLogicalCPUCores(), SDL_GetSystemRAM());
+    fprintf(stderr, "SDL: %d.%d.%d (built with %d.%d.%d)\n", SDL_VERSIONNUM_MAJOR(v),
+            SDL_VERSIONNUM_MINOR(v), SDL_VERSIONNUM_MICRO(v), SDL_MAJOR_VERSION, SDL_MINOR_VERSION,
+            SDL_MICRO_VERSION);
+}
+
+static void report_audio(const Sound *s)
+{
+    SDL_AudioSpec spec;
+    int frames;
+    if (!s->device || !SDL_GetAudioDeviceFormat(s->device, &spec, &frames))
+        return;
+    const char *name = SDL_GetAudioDeviceName(s->device);
+    fprintf(stderr, "Audio: %s, %s, %d Hz, %d channels, %d frames\n", SDL_GetCurrentAudioDriver(),
+            name ? name : "default", spec.freq, spec.channels, frames);
 }
 
 /* Before gamepad support we copied the installation's "joystick 3",
@@ -209,7 +265,8 @@ static bool upgrade_joystick(FILE *file)
    devices that the host provides. */
 static bool make_settings(Dos *dos)
 {
-    static const char path[] = "TNOVA/TN.CFG", *const names[] = {"midi_num ", "digi_num ", "joystick "};
+    static const char path[] = "TNOVA/TN.CFG", *const names[] = {"midi_num ", "digi_num ",
+                                                                 "joystick "};
     static const int cards[] = {12, 3, 0}; // General MIDI, Sound Blaster 16, standard joystick
     char host[1100];
     snprintf(host, sizeof host, "%s/%s", dos->saves, path);
@@ -266,18 +323,40 @@ static bool make_directories(const char *path)
 
 int main(int argc, char **argv)
 {
-    enum { CD = 256, SAVES, SOUNDFONT, RECORD, FULLSCREEN, HEADLESS, SCRIPT, TRACE, ORIGINAL, VR, HELP };
-    static const struct option options[] = {
-        {"cd", 1, 0, CD},         {"saves", 1, 0, SAVES}, {"fullscreen", 0, 0, FULLSCREEN},
-        {"headless", 0, 0, HEADLESS}, {"script", 1, 0, SCRIPT}, {"trace", 0, 0, TRACE},
-        {"help", 0, 0, HELP},     {"soundfont", 1, 0, SOUNDFONT}, {"record", 1, 0, RECORD},
-        {"original", 0, 0, ORIGINAL}, {"vr", 0, 0, VR},
-        {0}};
+    enum {
+        CD = 256,
+        SAVES,
+        SOUNDFONT,
+        RECORD,
+        FULLSCREEN,
+        HEADLESS,
+        SCRIPT,
+        TRACE,
+        ORIGINAL,
+        VR,
+        PATHS,
+        HELP
+    };
+    static const struct option options[] = {{"cd", 1, 0, CD},
+                                            {"saves", 1, 0, SAVES},
+                                            {"fullscreen", 0, 0, FULLSCREEN},
+                                            {"headless", 0, 0, HEADLESS},
+                                            {"script", 1, 0, SCRIPT},
+                                            {"trace", 0, 0, TRACE},
+                                            {"show-paths", 0, 0, PATHS},
+                                            {"help", 0, 0, HELP},
+                                            {"soundfont", 1, 0, SOUNDFONT},
+                                            {"record", 1, 0, RECORD},
+                                            {"original", 0, 0, ORIGINAL},
+                                            {"vr", 0, 0, VR},
+                                            {0}};
     static Host host;
     Host *h = &host;
     Dos *dos = &h->guest.dos;
-    const char *cd = NULL, *script = NULL, *saves = NULL, *soundfont = getenv("TERRANOVA_SOUNDFONT");
-    bool headless = false, fullscreen = false;
+    const char *cd = NULL, *script = NULL, *saves = NULL,
+               *soundfont = getenv("TERRANOVA_SOUNDFONT");
+    const char *record = NULL, *font_source = "TERRANOVA_SOUNDFONT";
+    bool headless = false, fullscreen = false, paths = false;
     // Arguments behind "--" are for the game.
     int own = argc;
     for (int i = 1; i < argc && own == argc; i++)
@@ -297,9 +376,10 @@ int main(int argc, char **argv)
             break;
         case SOUNDFONT:
             soundfont = optarg;
+            font_source = "--soundfont";
             break;
         case RECORD: // Raw samples of the game, for tests
-            h->guest.sound.record = SDL_IOFromFile(optarg, "wb");
+            record = optarg;
             break;
         case FULLSCREEN:
             fullscreen = true;
@@ -319,6 +399,9 @@ int main(int argc, char **argv)
         case TRACE:
             h->guest.trace = true;
             break;
+        case PATHS:
+            paths = true;
+            break;
         case HELP:
             usage();
             return 0;
@@ -326,20 +409,44 @@ int main(int argc, char **argv)
             return 2;
         }
     }
-    if (optind < own)
-        snprintf(dos->root, sizeof dos->root, "%s", argv[optind]);
-    else if (getenv("TERRANOVA_DATA"))
-        snprintf(dos->root, sizeof dos->root, "%s", getenv("TERRANOVA_DATA"));
-    else
-        default_directory(dos->root, sizeof dos->root, "XDG_DATA_HOME", ".local/share",
-                          "Steam/steamapps/common/Terra Nova Strike Force Centauri");
-    if (saves)
-        snprintf(dos->saves, sizeof dos->saves, "%s", saves);
-    else if (!default_directory(dos->saves, sizeof dos->saves, "XDG_STATE_HOME", ".local/state",
-                                "terranova"))
+    const char *data = optind < own ? argv[optind] : getenv("TERRANOVA_DATA");
+    const char *root_source = optind < own ? "argument" : "TERRANOVA_DATA";
+    const char *save_source = "--saves";
+    if (!directory(dos->root, sizeof dos->root, data, "XDG_DATA_HOME", ".local/share",
+                   "Steam/steamapps/common/Terra Nova Strike Force Centauri", &root_source) ||
+        !directory(dos->saves, sizeof dos->saves, saves, "XDG_STATE_HOME", ".local/state",
+                   "terranova", &save_source))
         return 1;
-    char image[1100];
+    char image[1100], settings[1100];
     snprintf(image, sizeof image, "%s/_ISO/TNF108.ISO", dos->root);
+    snprintf(settings, sizeof settings, "%s/TNOVA/TN.CFG", dos->saves);
+#ifdef SOUNDFONT_PATH
+    if (!soundfont) {
+        soundfont = SOUNDFONT_PATH;
+        font_source = "default";
+    }
+#endif
+    if (!paths)
+        report_system();
+    FILE *out = paths ? stdout : stderr;
+    show_path(out, "Game data", dos->root, root_source);
+    show_path(out, "CD image", cd ? cd : image, cd ? "--cd" : "game data");
+    show_path(out, "Save directory", dos->saves, save_source);
+    show_path(out, "DOS configuration", settings, "save directory");
+    if (soundfont && *soundfont)
+        show_path(out, "SoundFont", soundfont, font_source);
+    else
+        fputs("SoundFont: none\n", out);
+    if (script)
+        show_path(out, "Script", script, "--script");
+    if (record)
+        show_path(out, "Recording", record, "--record");
+    if (paths)
+        return 0;
+    if (record && !(h->guest.sound.record = SDL_IOFromFile(record, "wb"))) {
+        fprintf(stderr, "Recording: %s\n", SDL_GetError());
+        return 1;
+    }
     if (!make_directories(dos->saves)) {
         perror(dos->saves);
         return 1;
@@ -354,14 +461,19 @@ int main(int argc, char **argv)
         fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return 1;
     }
-    if (!guest_init(&h->guest) || !cd_open(&h->guest.cd, cd ? cd : image) ||
-        !make_settings(dos) || (script && !script_load(&h->script, script)))
+    fprintf(stderr, "Video: %s, %s\n", SDL_GetCurrentVideoDriver(),
+            headless     ? "headless"
+            : h->headset ? "OpenXR"
+                         : "desktop");
+    if (!guest_init(&h->guest) || !cd_open(&h->guest.cd, cd ? cd : image) || !make_settings(dos) ||
+        (script && !script_load(&h->script, script)))
         return 1;
-#ifdef SOUNDFONT_PATH
-    soundfont = soundfont ? soundfont : SOUNDFONT_PATH;
-#endif
     if (!sound_init(&h->guest.sound, !headless, soundfont))
         fprintf(stderr, "No sound: %s\n", SDL_GetError());
+    else if (headless)
+        fputs("Audio: disabled in headless mode\n", stderr);
+    else
+        report_audio(&h->guest.sound);
     h->guest.virtual_clock = headless;
     h->script.shot = shot;
     h->script.shot_user = h;

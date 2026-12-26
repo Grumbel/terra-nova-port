@@ -99,7 +99,7 @@ check 'the mission goes on after it' differ strafe-b.png strafe-c.png
 check 'OpenGL draws the view' differ opengl-a.png opengl-b.png
 check 'the view stays in a pause' same opengl-b.png opengl-c.png
 check 'the game goes on while the head looks elsewhere' differ head-a.png head-b.png
-if grep -q -i 'opengl\|shader' "$work/opengl.log"; then
+if grep -q -i '^no opengl\|^shader:' "$work/opengl.log"; then
     echo 'FAIL: OpenGL reports errors'; failed=1; fi
 if [ -s "$work/save/TNOVA/SAVE02.RES" ]; then echo 'ok: a game is saved'; else
     echo 'FAIL: no saved game'; failed=1; fi
