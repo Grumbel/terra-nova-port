@@ -42,6 +42,11 @@ typedef struct {
     float figure_z;          // All of its parts have this distance.
     int figure_anchor;       // Vertex that has it
     float depth[2];          // Of the ends of the particle being drawn
+    // Droplets projected onto the water, pending the game's visibility test
+    struct {
+        uint16_t draw, pixel;
+    } spray[SCENE_DRAWS];
+    int spray_count;
     Look look;               // Needs the lock
     struct {                 // The camera of the game, while it draws for a headset
         enum { OWN_CAMERA, HEAD_CAMERA, CAMERA_AGAIN } state;

@@ -8,6 +8,7 @@ enum {
     CAMERA_START = 0x6adbd,
     CAMERA_DRAWN = 0x6ae6b,
     DRAW_SCENE = 0x6a2d8,
+    REFLECT_WATER = 0x74658,
     SCENE_DRAWN = 0x6a804,
     FRAME_SHOWN = 0xaaaa0,
     IMAGE_PLACE = 0x67ef1,
@@ -52,6 +53,8 @@ enum {
     HAZE = 0x1baee0,
     CLOUD_HAZE = 0x1b95e0,
     TILE_LIST = 0x208c40,
+    TILE_MATERIALS = 0x208d58,
+    WATER_MATERIALS = 0x208d84,
     FAR_TILES = 0x208d50, // Points to the list of small ones, 16 x 16
     INFRARED = 0x202328,  // Tables that replace light
     INFRARED_CLOUDS = 0x202428,
@@ -59,6 +62,10 @@ enum {
     BRIGHT_CLOUDS = 0x202828,
     CLOUDS = 0x212d88,
     WIND = 0x212dbc,
+    WATER_TINTS = 0x20f940, // Pointers to 16 palette maps
+    WATER_OFFSETS = 0x20ed40,
+    WATER_START = 0x212d84,
+    WATER_END = 0x212d80,
     DAYTIME = 0x22d44b,
     LINE_COLOR = 0x14f424,
     ZOOM_X = 0x209bcc,
@@ -225,9 +232,35 @@ static void begin(Guest *g)
     read_matrix(g, s->matrix);
     memcpy(s->camera, s->matrix, sizeof s->camera);
     s->wide = c->head.state == HEAD_CAMERA;
+    s->reflections = false;
+    c->spray_count = 0;
     s->table_count = OTHER_TABLES;
     s->vertex_count = s->draw_count = 0;
     c->recording = true;
+}
+
+/* The offsets are addresses relative to the mirrored pixel. The game adds
+   nearby terrain and objects later, so take the source rows from end(). */
+static void capture_water(Guest *g, Scene *s)
+{
+    const uint8_t *canvas = guest_at(g, get32(data(g, CANVAS)), 0x28);
+    if (!canvas || get32(canvas + 0x20))
+        return;
+    for (int i = 0; i < 16; i++) {
+        const uint8_t *table = guest_at(g, get32(data(g, WATER_TINTS + 4 * i)), 256);
+        if (!table)
+            return;
+        memcpy(s->tables[WATER_TABLE + i], table, 256);
+    }
+    for (int i = 0; i < WATER_COLORS; i++) {
+        int offset = fix_raw(data(g, WATER_OFFSETS + 4 * (WATER_FIRST + i)));
+        int dy = offset > 1 ? 1 : offset < -1 ? -1 : 0;
+        s->ripple[i][0] = offset - dy * (int)s->row;
+        s->ripple[i][1] = dy;
+    }
+    s->waterline = get32(data(g, WATER_START));
+    s->water_end = get32(data(g, WATER_END));
+    s->reflections = true;
 }
 
 static int find_table(Guest *g, uint32_t at)
@@ -530,6 +563,70 @@ static SceneVertex from_pixel(Guest *g, int32_t x, int32_t y, float z)
     return (SceneVertex){(x + 0.5f - hx) / hx * z, (hy - y - 0.5f) / hy * z, z, 0, 0};
 }
 
+/* The game draws spray over the water even as the droplets fall below it.
+   Bring submerged dots up to the surface along the viewing ray. They keep
+   their place on screen, but the bank and intervening objects still hide them. */
+static SceneVertex project_spray(Guest *g, SceneVertex p)
+{
+    const Scene *s = current(&g->capture);
+    uint32_t water = get32(data(g, WATER_MATERIALS));
+    if (!water || p.z <= 0)
+        return p;
+    const uint8_t *map = guest_at(g, get32(data(g, MAP)), 0x4a);
+    const uint8_t *materials = guest_at(g, get32(data(g, TILE_MATERIALS)), TILES);
+    if (!map || !materials)
+        return p;
+    // Undo the lens and rotation. The three columns are orthogonal.
+    float v[] = {p.x, p.y, p.z}, ray[3] = {0}, radius = 0;
+    for (int j = 0; j < 3; j++) {
+        float square = 0;
+        for (int i = 0; i < 3; i++)
+            square += s->matrix[i][j] * s->matrix[i][j];
+        if (square <= 0)
+            return p;
+        for (int i = 0; i < 3; i++)
+            ray[i] += s->matrix[i][j] * v[j] / square;
+        // The bottom edge of the pixel should just touch the water.
+        if (j < 2)
+            radius += SDL_fabsf(s->matrix[1][j]) * p.z / (2 * fine_size(g, j) * square);
+    }
+    int x = SDL_floorf(s->position[2] + ray[2]), y = SDL_floorf(s->position[0] + ray[0]);
+    if (x < 0 || y < 0 || x >= FINE_POINTS - 1 || y >= FINE_POINTS - 1)
+        return p;
+    const uint8_t *cell = guest_at(g, get32(map + 0x46) + 3 * (y * FINE_POINTS + x), 3);
+    if (!cell)
+        return p;
+    int material = materials[*cell & 63];
+    if (material >= 32 || !(water & (1u << material)))
+        return p;
+    float down = -((int16_t)get16(cell + 1) >> 4) / 24.0f - s->position[1];
+    if (down > 0 && ray[1] + radius > down) {
+        float scale = down / (ray[1] + radius);
+        p.x *= scale;
+        p.y *= scale;
+        p.z *= scale;
+    }
+    return p;
+}
+
+static void add_particle_dot(Guest *g, uint32_t x, uint32_t y, uint8_t color)
+{
+    Capture *c = &g->capture;
+    Scene *s = current(c);
+    SceneVertex p = from_pixel(g, x, y, c->depth[0]);
+    SceneDraw draw = particle(g, color);
+    if (color >= WATER_FIRST && color < WATER_FIRST + WATER_COLORS)
+        p = project_spray(g, p);
+    int index = s->draw_count;
+    add_dot(g, p, draw);
+    if (p.z < c->depth[0] && s->draw_count > index && !draw.blend && draw.table < 0 &&
+        x < (unsigned)s->width && y < (unsigned)s->height) {
+        c->spray[c->spray_count].draw = index;
+        c->spray[c->spray_count].pixel = y * s->width + x;
+        c->spray_count++;
+    }
+}
+
 /* An image with its corner at a pixel */
 static void add_flake(Guest *g, const Registers *r)
 {
@@ -699,6 +796,13 @@ static void end(Guest *g)
     for (int y = 0; y < s->height; y++) {
         memcpy(s->drawn + y * s->width, view + y * s->row, s->width);
         memset(view + y * s->row, mark(c->slot), s->width);
+    }
+    // Nearer water can cover a droplet again. Only lift dots that survived
+    // the game's drawing order, which the depth of a submerged dot can't tell.
+    for (int i = 0; i < c->spray_count; i++) {
+        SceneDraw *d = &s->draws[c->spray[i].draw];
+        if (s->drawn[c->spray[i].pixel] != d->color)
+            d->count = 0;
     }
     c->drawn[c->slot] = true;
 }
@@ -961,6 +1065,9 @@ static void probe(uc_engine *cpu, uint64_t pc, uint32_t size, void *user)
     Registers r = registers(cpu);
     SceneDraw draw = {.texture = -1};
     switch (at) {
+    case REFLECT_WATER:
+        capture_water(g, current(c));
+        break;
     case SCENE_DRAWN:
         end(g);
         break;
@@ -1017,7 +1124,7 @@ static void probe(uc_engine *cpu, uint64_t pc, uint32_t size, void *user)
                      (int32_t)r.ebx / 65536.0f * finer(g), 16, particle(g, r.ecx));
         break;
     case PARTICLE_DOT:
-        add_dot(g, from_pixel(g, r.eax, r.edx, c->depth[0]), particle(g, r.ebx));
+        add_particle_dot(g, r.eax, r.edx, r.ebx);
         break;
     case WEATHER: {
         // Rain and snow come in layers, with the last one behind the ground.
@@ -1068,6 +1175,7 @@ uc_err capture_hook(Guest *g)
     static const uint32_t places[] = {DRAW_CAMERA,
                                       CAMERA_DRAWN,
                                       DRAW_SCENE,
+                                      REFLECT_WATER,
                                       SCENE_DRAWN,
                                       FRAME_SHOWN,
                                       IMAGE_PLACE,

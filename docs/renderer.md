@@ -14,7 +14,7 @@ it sets the camera, then `6a2d8` draws the scene.
 | `776c4` | Terrain, front to back, 85 % of the calls |
 | `73a6c` | Clouds |
 | `77750` | Objects |
-| `74658` | The rest of the sky |
+| `74658` | Reflections on distant water |
 | `7ddcc`, `7df24` | Things close to the camera |
 
 At `6a804` the scene is finished. Then the game draws the interface over it.
@@ -61,6 +61,29 @@ in chunk 97 starts about 150 cells away with line 1 and reaches line 7 at 620.
 Further away is plain color A2. Wind (`212dbc`, `212dc0`) moves the texture; it
 was 0 in the views examined.
 
+## Water
+
+On planets with reflections, `744a4` finds the horizon row (`212d84`) and
+the end of the reflection (`212d80`). For each water color A2–AF it picks
+an offset of up to one pixel in either direction (`20ed40`, in bytes).
+`74658` mirrors the view about the horizon, displaces the source pixel
+by that offset and tints it with one of 16 tables at `20f940`. The table
+depends on the row below the horizon. Beyond the reflection the last table
+tints the water texel itself. Nearby tiles use `7e19c` and `c73a0` to do
+this as they draw, except in infrared and other views with a color table.
+
+OpenGL samples the upper part of the finished view of the game, before
+the interface. By then the nearby hills, people and explosions are there
+too. Each water texel uses its own offset, even on a tile shared with sand.
+The reflection has the resolution of the original camera. The shader
+filters it after the palette lookup.
+
+Shots throw up dots in the water colors. The game can still draw them
+when their positions sink below the surface. For those dots the port
+checks the tile material (`208d58`) against the water mask (`208d84`) and
+moves them along the viewing ray to the surface for the depth test. The
+finished view tells which dots nearer water covered again.
+
 ## Objects
 
 `66f98` draws one object. Images face the camera. Models go through `6754c`,
@@ -92,6 +115,7 @@ three small cameras (B) work alike with colors FD to FB.
 | Address | What is recorded |
 | --- | --- |
 | `6a2d8`, `6a804` | Start and end of a view: camera, tables, ground, clouds |
+| `74658` | Reflection rows, offsets and tint tables |
 | `aaaa0` | The frame is on the screen |
 | `67ef1`, `68022` | Place and table of an image |
 | `c4f89`, `c55f5`, `c57f4`, `c574d` | Textured and plain polygon, line, point |
@@ -160,10 +184,13 @@ with nearly the same colors.
 
 `tools/terrain.py` draws terrain and clouds from the files alone.
 
+In the development shell, `python3 tests/water.py PROGRAM GAME-DIRECTORY`
+compares the reflected sky and spray from a laser burst on Coastline
+with the same frames in the game.
+
 ## Differences and gaps
 
 - Hills are visible further away than in the game.
-- Lakes can stay blue in the distance, where the game has them teal.
 - Lit polygons of models are drawn without their light, so that some white
   ones are too bright.
 - Craters, which the game puts over tiles with bit 6 set (`78128`), are missing.

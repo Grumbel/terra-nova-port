@@ -3,7 +3,7 @@
 #include "glutil.h"
 #include <math.h>
 
-enum { UNIT_PALETTE, UNIT_TABLES, UNIT_PIXELS, UNIT_CELLS, UNIT_FINE };
+enum { UNIT_PALETTE, UNIT_TABLES, UNIT_PIXELS, UNIT_CELLS, UNIT_FINE, UNIT_REFLECTION };
 enum { CHUNK = 32, FINE_CHUNKS = 16, COARSE_CHUNKS = 8 };
 
 static const float far_z = 2000;
@@ -167,7 +167,31 @@ static const char ground_fragment[] =
     "out vec4 result;\n"
     "uniform usampler2D cells;\n"
     "uniform usampler2DArray pixels;\n"
+    "uniform usampler2D reflection;\n"
+    "uniform mat3 recorded;\n"
+    "uniform bool reflections;\n"
+    "uniform vec2 water_rows;\n"
+    "uniform vec2 ripple[WATER_COLORS];\n"
     "uniform float stops[16];\n" // Distance at which each line of the haze starts
+    "vec2 mirror;\n"
+    "int tint;\n"
+    "vec3 reflected(uint t)\n"
+    "{\n"
+    "    if (tint < 0)\n"
+    "        return color(look_up(WATER_TABLE + 15, t));\n"
+    "    vec2 q = mirror + ripple[t - WATER_FIRST];\n"
+    "    ivec2 last = textureSize(reflection, 0) - 1;\n"
+    "    vec2 f = fract(q);\n"
+    "    vec3 sum = vec3(0.0);\n"
+    "    for (int i = 0; i < 4; i++) {\n"
+    "        ivec2 o = ivec2(i & 1, i >> 1);\n"
+    "        ivec2 p = clamp(ivec2(floor(q)) + o, ivec2(0), last);\n"
+    "        uint index = texelFetch(reflection, p, 0).r;\n"
+    "        vec2 w = mix(1.0 - f, f, vec2(o));\n"
+    "        sum += color(look_up(WATER_TABLE + tint, index)) * w.x * w.y;\n"
+    "    }\n"
+    "    return sum;\n"
+    "}\n"
     "vec3 hazy(uint t, int line, float mixing)\n"
     "{\n"
     "    return mix(color(look_up(HAZE_TABLE + line, t)),\n"
@@ -176,6 +200,8 @@ static const char ground_fragment[] =
     "vec3 texel(vec2 p, float light, int line, float mixing)\n"
     "{\n"
     "    uint t = texelFetch(pixels, ivec3(clamp(p, 0.0, 63.0), cell.x), 0).r;\n"
+    "    if (reflections && t >= WATER_FIRST && t < WATER_FIRST + uint(WATER_COLORS))\n"
+    "        return reflected(t);\n"
     "    int low = int(light);\n"
     "    vec3 dark = hazy(look_up(LIGHT_TABLE + low, t), line, mixing);\n"
     "    if (fract(light) == 0.0)\n"
@@ -207,6 +233,16 @@ static const char ground_fragment[] =
     "           : cell.y == 2u ? 1.0 - spot : vec2(1.0 - spot.y, spot.x);\n"
     "    p *= 64.0;\n"
     "    vec2 dx = dFdx(p), dy = dFdy(p);\n"
+    // Mirror in the recorded camera, also when the head has turned since.
+    "    if (reflections) {\n"
+    "        vec3 v = recorded * offset;\n"
+    "        vec2 pixel = (v.xy / max(v.z, 1e-6) * vec2(0.5, -0.5) + 0.5) *\n"
+    "                     vec2(textureSize(reflection, 0)) - 0.5;\n"
+    "        mirror = vec2(pixel.x, 2.0 * water_rows.x - pixel.y);\n"
+    "        float span = water_rows.y - water_rows.x;\n"
+    "        tint = span > 0.0 && pixel.y < water_rows.y && v.z > 0.0\n"
+    "             ? int(clamp((pixel.y - water_rows.x) * 16.0 / span, 0.0, 15.0)) : -1;\n"
+    "    }\n"
     "    bool wide = length(dx) > length(dy);\n"
     "    vec2 major = wide ? dx : dy, minor = wide ? dy : dx;\n"
     "    float light = smooth_light();\n"
@@ -335,7 +371,7 @@ static const char copy_fragment[] = "in vec2 at;\n"
 
 static struct {
     GLuint sky, ground, object, picture, copy; // Programs
-    GLuint palette, tables, cells[2], tiles, clouds, screen, empty;
+    GLuint palette, tables, cells[2], tiles, clouds, screen, empty, reflection;
     GLuint array, plain_array, buffer;
     GLuint panel, panel_buffer, panel_depth;
     GLuint textures[SCENE_TEXTURES];
@@ -359,8 +395,10 @@ static GLuint make_program(const char *vertex, const char *fragment)
     char text[4096];
     snprintf(text, sizeof text,
              "const int LIGHT_TABLE = %d, HAZE_TABLE = %d, CLOUD_TABLE = %d, VIEW_COLOR = %d,\n"
-             "SCENES = %d;\n%s",
-             LIGHT_TABLE, HAZE_TABLE, CLOUD_TABLE, VIEW_COLOR, SCENES, common);
+             "SCENES = %d, WATER_TABLE = %d, WATER_COLORS = %d;\n"
+             "const uint WATER_FIRST = %du;\n%s",
+             LIGHT_TABLE, HAZE_TABLE, CLOUD_TABLE, VIEW_COLOR, SCENES, WATER_TABLE, WATER_COLORS,
+             WATER_FIRST, common);
     GLuint p = gl_program(text, vertex, fragment);
     if (!p)
         return 0;
@@ -370,6 +408,7 @@ static GLuint make_program(const char *vertex, const char *fragment)
     glUniform1i(at(p, "pixels"), UNIT_PIXELS);
     glUniform1i(at(p, "cells"), UNIT_CELLS);
     glUniform1i(at(p, "fine"), UNIT_FINE);
+    glUniform1i(at(p, "reflection"), UNIT_REFLECTION);
     return p;
 }
 
@@ -413,6 +452,7 @@ bool render_init(void)
     r.tiles = gl_table(GL_TEXTURE_2D_ARRAY);
     r.clouds = gl_table(GL_TEXTURE_2D);
     r.screen = gl_table(GL_TEXTURE_2D);
+    r.reflection = gl_table(GL_TEXTURE_2D);
     r.empty = gl_table(GL_TEXTURE_2D);
     bytes(1, 1, "");
     glGenVertexArrays(1, &r.plain_array);
@@ -430,8 +470,8 @@ bool render_init(void)
 
 void render_quit(void)
 {
-    GLuint textures[] = {r.palette, r.tables, r.cells[0], r.cells[1],
-                         r.tiles,   r.clouds, r.screen,   r.empty};
+    GLuint textures[] = {r.palette, r.tables, r.cells[0], r.cells[1],  r.tiles,
+                         r.clouds,  r.screen, r.empty,    r.reflection};
     glDeleteTextures(SDL_arraysize(textures), textures);
     glDeleteTextures(SCENE_TEXTURES, r.textures);
     glDeleteTextures(1, &r.panel);
@@ -536,6 +576,15 @@ static void upload_scene(const Scene *s)
 {
     bind(UNIT_TABLES, GL_TEXTURE_2D, r.tables);
     bytes(256, s->table_count, s->tables);
+    glUseProgram(r.ground);
+    glUniform1i(at(r.ground, "reflections"), s->reflections);
+    if (s->reflections) {
+        bind(UNIT_REFLECTION, GL_TEXTURE_2D, r.reflection);
+        bytes(s->width, s->height, s->drawn);
+        glUniformMatrix3fv(at(r.ground, "recorded"), 1, GL_FALSE, s->matrix[0]);
+        glUniform2f(at(r.ground, "water_rows"), s->waterline, s->water_end);
+        glUniform2fv(at(r.ground, "ripple"), WATER_COLORS, s->ripple[0]);
+    }
     glBindBuffer(GL_ARRAY_BUFFER, r.buffer);
     glBufferData(GL_ARRAY_BUFFER, s->vertex_count * sizeof(SceneVertex), s->vertices,
                  GL_STREAM_DRAW);
@@ -649,6 +698,8 @@ static void draw_objects(Capture *c, const Scene *s, const RenderView *view,
     glEnable(GL_BLEND);
     for (int i = 0; i < s->draw_count; i++) {
         const SceneDraw *d = &s->draws[i];
+        if (!d->count)
+            continue;
         glUniform1i(table, d->table);
         glUniform1i(plain, d->blend ? -2 : d->texture < 0 ? d->color : -1);
         if (d->blend) {

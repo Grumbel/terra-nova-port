@@ -12,11 +12,14 @@ enum {
     CLOUD_SIZE = 256,
     SCENE_VERTICES = 32768,
     SCENE_DRAWS = 8192,
-    SCENE_TABLES = 128,
+    SCENE_TABLES = 144,
     LIGHT_TABLE = 0, // First line, 15 is the brightest
     HAZE_TABLE = 16,
     CLOUD_TABLE = 32,
-    OTHER_TABLES = 40,
+    WATER_TABLE = 40,
+    OTHER_TABLES = 56,
+    WATER_FIRST = 0xa2,
+    WATER_COLORS = 14,
     SCENE_TEXTURES = 4096,
     VIEW_COLOR = 0xfe, // Marks the first view in the picture of the game
     SCENES = 4,        // The next ones have the colors below.
@@ -53,11 +56,15 @@ typedef struct {
     bool wide;
     float wind[2];
     uint8_t horizon[4]; // Colors of the sky behind the clouds, the last one far away
+    // The game mirrors rows above the waterline, before drawing the interface.
+    bool reflections;
+    int waterline, water_end;
+    float ripple[WATER_COLORS][2];
     uint8_t tables[SCENE_TABLES][256];
     int table_count, vertex_count, draw_count;
     SceneVertex vertices[SCENE_VERTICES];
     SceneDraw draws[SCENE_DRAWS];
-    uint8_t drawn[320 * 200]; // The view as the game draws it, for comparisons
+    uint8_t drawn[320 * 200]; // Original view for reflections and comparisons
 } Scene;
 
 typedef struct {
