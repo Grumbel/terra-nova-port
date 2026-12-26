@@ -18,8 +18,12 @@ $(BUILD)/%.o: %.c Makefile
 $(BUILD)/controls: $(BUILD)/tests/controls.o $(filter-out $(BUILD)/main.o,$(OBJECTS))
 	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
 
-check: $(BUILD)/controls
+$(BUILD)/unicorn: $(BUILD)/tests/unicorn.o
+	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
+
+check: $(BUILD)/controls $(BUILD)/unicorn
 	$(BUILD)/controls
+	$(BUILD)/unicorn
 
 install: $(BUILD)/terranova
 	install -Dm755 $< $(PREFIX)/bin/terranova
@@ -28,4 +32,4 @@ clean:
 	rm -rf $(BUILD)
 
 .PHONY: check install clean
--include $(OBJECTS:.o=.d) $(BUILD)/tests/controls.d
+-include $(OBJECTS:.o=.d) $(BUILD)/tests/controls.d $(BUILD)/tests/unicorn.d

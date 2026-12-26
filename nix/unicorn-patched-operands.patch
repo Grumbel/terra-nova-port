@@ -1,6 +1,7 @@
-Terra Nova patches 32-bit operands in the inner loops of its renderer, up to
-a million times per second. Let the host name them. The translated code loads
-them from memory, and writing one no longer discards the code.
+Terra Nova patches operands in the inner loops of its renderer, up to
+a million times per second. Let the host name them. The translated code
+loads them from memory, and writing one no longer discards the code.
+Keep translations also when the game writes back the same bytes.
 
 --- a/include/uc_priv.h
 +++ b/include/uc_priv.h
@@ -8,7 +9,7 @@ them from memory, and writing one no longer discards the code.
  typedef struct TCGContext TCGContext;
  
  struct uc_struct {
-+    // Operands that the guest patches: 1 marked, 2 loaded from memory
++    // Operands that the guest patches: width in bytes, high bit set once translated
 +    uint8_t *operands;
 +    uint64_t operands_base, operands_size;
 +
@@ -21,10 +22,10 @@ them from memory, and writing one no longer discards the code.
  uc_err uc_ctl(uc_engine *uc, uc_control_type control, ...);
  
  /*
-+ Name 32-bit operands of x86 code that the guest patches while it runs. Code
++ Name operands of x86 code that the guest patches while it runs. Code
 + loads them from memory, so that a new value needs no new translation.
 +
-+ @operands: a byte for each address from @base on, 1 where an operand starts.
++ @operands: a byte for each address from @base on, width (1, 2 or 4) at each operand.
 +   The engine keeps the pointer and changes the bytes. NULL ends this.
 +*/
 +UNICORN_EXPORT
@@ -37,7 +38,7 @@ them from memory, and writing one no longer discards the code.
  
 --- a/qemu/accel/tcg/cputlb.c
 +++ b/qemu/accel/tcg/cputlb.c
-@@ -2194,9 +2194,18 @@
+@@ -2194,10 +2194,23 @@
      /* A write next to code, without hooks or snapshots: the entry says that
         the page is writable RAM. The bitmap of code has words of 64 bytes. */
      if ((tlb_addr & ~TARGET_PAGE_MASK) == TLB_NOTDIRTY && !uc->snapshot_level &&
@@ -45,19 +46,24 @@ them from memory, and writing one no longer discards the code.
 +        (addr & ~TARGET_PAGE_MASK) + size <= TARGET_PAGE_SIZE &&
          !uc_mem_hook_installed(uc, entry->paddr | (addr & ~TARGET_PAGE_MASK))) {
 +        /* The translated code loads this operand from memory. */
-+        if (size == 4 && addr - uc->operands_base < uc->operands_size &&
-+            uc->operands[addr - uc->operands_base] == 2) {
++        if (addr - uc->operands_base < uc->operands_size &&
++            uc->operands[addr - uc->operands_base] == (0x80 | size)) {
 +            store_memop((void *)((uintptr_t)addr + entry->addend), val, op);
 +            return;
 +        }
          ram_addr_t ram_addr = addr + env_tlb(env)->d[mmu_idx].iotlb[index].addr;
-+        if (tb_page_has_code(uc, ram_addr) && (addr & 63) + size > 64) {
-+            goto slow;
-+        }
          if (tb_page_has_code(uc, ram_addr)) {
++            /* Reinstalling the same instruction needs no invalidation. */
++            if (load_memop((void *)((uintptr_t)addr + entry->addend), op) == val) {
++                return;
++            }
++            if ((addr & 63) + size > 64) {
++                goto slow;
++            }
              struct page_collection *pages
                  = page_collection_lock(uc, ram_addr, ram_addr + size);
-@@ -2208,6 +2217,7 @@
+             tb_invalidate_phys_page_fast(uc, pages, ram_addr, size, retaddr);
+@@ -2208,6 +2221,7 @@
          store_memop((void *)((uintptr_t)addr + entry->addend), val, op);
          return;
      }
@@ -71,26 +77,26 @@ them from memory, and writing one no longer discards the code.
  }
  #endif
  
-+/* Unicorn: claim a 32-bit operand that the guest patches while it runs. The
++/* Unicorn: claim an operand that the guest patches while it runs. The
 +   caller loads it from memory instead of translating its present value. */
-+static target_ulong patched_operand(DisasContext *s, target_ulong at)
++static target_ulong patched_operand(DisasContext *s, target_ulong at, MemOp ot)
 +{
 +    struct uc_struct *uc = s->uc;
 +
 +    if (CODE64(s) || s->cs_base || at - uc->operands_base >= uc->operands_size ||
-+        !uc->operands[at - uc->operands_base]) {
++        (uc->operands[at - uc->operands_base] & 0x7f) != memop_size(ot)) {
 +        return 0;
 +    }
-+    uc->operands[at - uc->operands_base] = 2;
++    uc->operands[at - uc->operands_base] |= 0x80;
 +    return at;
 +}
 +
-+static void gen_load_operand(DisasContext *s, TCGv out, target_ulong at)
++static void gen_load_operand(DisasContext *s, TCGv out, target_ulong at, MemOp ot)
 +{
 +    TCGContext *tcg_ctx = s->uc->tcg_ctx;
 +    TCGv address = tcg_const_tl(tcg_ctx, at);
 +
-+    gen_op_ld_v(s, MO_32, out, address);
++    gen_op_ld_v(s, ot, out, address);
 +    tcg_temp_free(tcg_ctx, address);
 +}
 +
@@ -117,7 +123,7 @@ them from memory, and writing one no longer discards the code.
          case 0:
              if ((base & 7) == 5) {
                  base = -1;
-+                operand = patched_operand(s, s->pc);
++                operand = patched_operand(s, s->pc, MO_32);
                  disp = (int32_t)x86_ldl_code(env, s);
                  if (CODE64(s) && !havesib) {
                      base = -2;
@@ -125,7 +131,7 @@ them from memory, and writing one no longer discards the code.
              break;
          default:
          case 2:
-+            operand = patched_operand(s, s->pc);
++            operand = patched_operand(s, s->pc, MO_32);
              disp = (int32_t)x86_ldl_code(env, s);
              break;
          }
@@ -151,7 +157,7 @@ them from memory, and writing one no longer discards the code.
 +    if (a.operand) {
 +        TCGv value = tcg_temp_new(tcg_ctx);
 +
-+        gen_load_operand(s, value, a.operand);
++        gen_load_operand(s, value, a.operand, MO_32);
 +        if (ea) {
 +            tcg_gen_add_tl(tcg_ctx, s->A0, ea, value);
 +        } else {
@@ -171,11 +177,11 @@ them from memory, and writing one no longer discards the code.
 +static void gen_immediate(CPUX86State *env, DisasContext *s, MemOp ot, TCGv out)
 +{
 +    TCGContext *tcg_ctx = s->uc->tcg_ctx;
-+    target_ulong operand = ot == MO_32 ? patched_operand(s, s->pc) : 0;
++    target_ulong operand = ot <= MO_32 ? patched_operand(s, s->pc, ot) : 0;
 +    int val = insn_get(env, s, ot);
 +
 +    if (operand) {
-+        gen_load_operand(s, out, operand);
++        gen_load_operand(s, out, operand, ot);
 +    } else {
 +        tcg_gen_movi_tl(tcg_ctx, out, val);
 +    }
@@ -184,7 +190,65 @@ them from memory, and writing one no longer discards the code.
  static inline int insn_const_size(MemOp ot)
  {
      if (ot <= MO_32) {
-@@ -5097,7 +5153,7 @@
+@@ -2476,31 +2532,41 @@
+     }
+ }
+
+-static inline void gen_jcc(DisasContext *s, int b,
+-                           target_ulong val, target_ulong next_eip)
++static inline void gen_jcc(DisasContext *s, int b, target_ulong val,
++                           target_ulong next_eip, MemOp dflag)
+ {
+     TCGContext *tcg_ctx = s->uc->tcg_ctx;
+-    TCGLabel *l1, *l2;
++    TCGLabel *taken = gen_new_label(tcg_ctx), *end = NULL;
++    MemOp ot = b < 0x80 ? MO_8 : dflag;
++    target_ulong operand = dflag == MO_32
++        ? patched_operand(s, s->pc - memop_size(ot), ot) : 0;
+
++    gen_jcc1(s, b, taken);
+     if (s->jmp_opt) {
+-        l1 = gen_new_label(tcg_ctx);
+-        gen_jcc1(s, b, l1);
+-
+         gen_goto_tb(s, 0, next_eip);
+-
+-        gen_set_label(tcg_ctx, l1);
+-        gen_goto_tb(s, 1, val);
+     } else {
+-        l1 = gen_new_label(tcg_ctx);
+-        l2 = gen_new_label(tcg_ctx);
+-        gen_jcc1(s, b, l1);
+-
++        end = gen_new_label(tcg_ctx);
+         gen_jmp_im(s, next_eip);
+-        tcg_gen_br(tcg_ctx, l2);
++        tcg_gen_br(tcg_ctx, end);
++    }
+
+-        gen_set_label(tcg_ctx, l1);
++    gen_set_label(tcg_ctx, taken);
++    if (operand) {
++        /* Only the taken path needs to read the signed displacement. */
++        gen_load_operand(s, s->T0, operand, ot | MO_SIGN);
++        tcg_gen_addi_tl(tcg_ctx, s->T0, s->T0, next_eip);
++        tcg_gen_ext32u_tl(tcg_ctx, s->T0, s->T0);
++        gen_op_jmp_v(tcg_ctx, s->T0);
++        if (s->jmp_opt) {
++            gen_jr(s, s->T0);
++        }
++    } else if (s->jmp_opt) {
++        gen_goto_tb(s, 1, val);
++    } else {
+         gen_jmp_im(s, val);
+-        gen_set_label(tcg_ctx, l2);
++    }
++    if (end) {
++        gen_set_label(tcg_ctx, end);
+         gen_eob(s);
+     }
+ }
+@@ -5097,7 +5163,7 @@
      case 0x3c:
      case 0x3d:
          {
@@ -193,7 +257,7 @@ them from memory, and writing one no longer discards the code.
              op = (b >> 3) & 7;
              f = (b >> 1) & 3;
  
-@@ -5141,8 +5197,7 @@
+@@ -5141,8 +5207,7 @@
                  gen_op(s, op, ot, reg);
                  break;
              case 2: /* OP A, Iv */
@@ -203,7 +267,7 @@ them from memory, and writing one no longer discards the code.
                  gen_op(s, op, ot, OR_EAX);
                  break;
              }
-@@ -5182,13 +5237,13 @@
+@@ -5182,13 +5247,13 @@
              case 0x80:
              case 0x81:
              case 0x82:
@@ -219,7 +283,7 @@ them from memory, and writing one no longer discards the code.
              gen_op(s, op, ot, opreg);
          }
          break;
-@@ -6160,9 +6215,8 @@
+@@ -6160,9 +6225,8 @@
  #endif
          {
              ot = dflag;
@@ -230,6 +294,15 @@ them from memory, and writing one no longer discards the code.
              gen_op_mov_reg_v(s, ot, reg, s->T0);
          }
          break;
+@@ -7283,7 +7347,7 @@
+             tval &= 0xffff;
+         }
+         gen_bnd_jmp(s);
+-        gen_jcc(s, b, tval, next_eip);
++        gen_jcc(s, b, tval, next_eip, dflag);
+         break;
+
+     case 0x190: /* setcc Gv */
 --- a/uc.c
 +++ b/uc.c
 @@ -2620,6 +2620,15 @@

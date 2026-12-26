@@ -538,8 +538,14 @@ static void find_operands(Guest *g)
     static const uint32_t marks[] = {0xdeadbeef, 0xbabebeac};
     for (uint32_t i = 0; i + 4 <= IMAGE_SIZE; i++) {
         uint32_t value = get32(g->mem + IMAGE_DELTA + i);
-        g->operands[i] = value == marks[0] || value == marks[1];
+        g->operands[i] = value == marks[0] || value == marks[1] ? 4 : 0;
     }
+    // The visibility test switches JG between the first hit and later hits.
+    g->operands[0xe3f9f] = 1;
+    // The polygon rasterizer patches a near JNE and two edge increments.
+    g->operands[0xfa9b2] = 4;
+    g->operands[0xfb804] = 4;
+    g->operands[0xfb80d] = 2;
     uc_x86_patched_operands(g->cpu, g->operands, IMAGE_DELTA, IMAGE_SIZE);
 }
 

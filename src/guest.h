@@ -86,7 +86,7 @@ typedef struct Guest {
     Capture capture;
     Sound sound;
     bool trace;
-    uint8_t *operands; // For each byte of the program, 1 where one starts
+    uint8_t *operands; // Width at each patched operand, high bit set by Unicorn
     uint32_t speed; // Nanoseconds per 256 bytes of code
     bool virtual_clock;
     uint64_t wall_start, guest_start;

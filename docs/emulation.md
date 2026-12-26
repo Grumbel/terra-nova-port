@@ -35,7 +35,12 @@ navigate the menu and take pictures without advancing the simulation.
   own inner loops, up to a million times per second (`7eb02`). Unicorn would
   translate them again each time. The program marks the places with `deadbeef`
   and `babebeac`, and `find_operands()` tells Unicorn about them. The code then
-  loads these operands from memory.
+  loads these operands from memory. The visibility test switches the target
+  of the jump at `e3f9e` after the first hit. The polygon rasterizer changes
+  another jump at `fa9b0` and edge increments at `fb804` and `fb80d`. These
+  operands have no such marker. Record their widths explicitly so a write
+  can bypass invalidation only when the translated load covers it exactly.
+  Repeated stores of identical bytes also keep their translations.
 - A hook for memory writes makes every write slow, so there is none.
 
 ## Exceptions
