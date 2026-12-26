@@ -3,7 +3,7 @@
 #include "cockpit.h"
 #include <math.h>
 
-static const float cells_per_meter = 1 / 0.75f; // Eyes are 3.7 cells above the ground.
+static const float meters_per_cell = 6; // Fine terrain grid, see docs/assets.md
 static const float cockpit_distance = 10;       // The aim is far away, too.
 static const float screen_distance = 3, screen_width = 3.4f;
 static const float lens = 1.1f, pixel_aspect = 1.2f; // Of the game, see capture.c
@@ -169,7 +169,7 @@ static void draw_world(Capture *c, const Eye *eye, const float window[4])
         to_world(st.now_front, eye->axes[i], axis);
         for (int j = 0; j < 3; j++)
             v.matrix[j][i] = i == 2 ? -axis[j] : axis[j];
-        v.offset[i] = v.offset[i] * cells_per_meter + st.now_position[i] - st.position[i];
+        v.offset[i] = v.offset[i] / meters_per_cell + (st.now_position[i] - st.position[i]);
     }
     memcpy(v.window, window, sizeof v.window);
     render_scene(c, st.frame, &v);

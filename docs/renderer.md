@@ -159,7 +159,9 @@ game. Any camera can draw the scene, so the headset has its own frame rate.
 - The library takes one zoom, and the other one follows from the height of a
   pixel (`[14a8cc]`), which changes meanwhile.
 - A camera has its heading at C and the pitch at 16. Positive looks down.
-- A cell counts as 0.75 m, as the eyes are 3.7 cells above the ground.
+- OpenXR gives eye positions in metres. One fine terrain cell spans 6 m
+  (see `assets.md`). Convert both head motion and eye separation to cells
+  for the world. The helmet and flat screen already use metres.
 - Between two frames of the game, the suit moves on evenly.
 
 SteamVR's runtime finds `libuuid`, `libGL`, `libEGL` and `libvulkan` only by

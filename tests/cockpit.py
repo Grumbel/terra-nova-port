@@ -31,7 +31,10 @@ script = """2000 key 1
 28900 left {work}/instruments.png
 29000 key 0x30
 30000 left {work}/cameras.png
-30050 quit
+30100 look 0 -18
+30900 left {work}/ground-left.png
+30900 right {work}/ground-right.png
+31000 quit
 """
 
 
@@ -42,26 +45,33 @@ def check(work):
 
     # At 1280 pixels across and 64 mm between the eyes, the sight at
     # 10 m shifts by 3.4 pixels and a display at 1 m by 34 pixels.
-    left, right = read("left"), read("right")
-    for name, x, y, w, h, near, far in [
-        ("sight", 600, 465, 80, 70, 2, 5),
-        ("compass", 480, 160, 355, 86, 30, 38),
-        ("map", 570, 740, 170, 145, 31, 41),
-        ("crew", 250, 760, 185, 155, 34, 49),
-        ("weapon", 860, 746, 180, 168, 34, 49),
-    ]:
+    def separation(left, right, name, x, y, w, h, near, far):
         patch = left[y:y+h, x:x+w]
         errors = [np.abs(patch - right[y:y+h, x-d:x+w-d]).mean() for d in range(60)]
         shift = np.argmin(errors)
         if not near <= shift <= far or errors[shift] > errors[0] * 0.7:
             raise SystemExit(f"Unexpected stereo separation for {name} ({shift} pixels)")
 
+    left, right = read("left"), read("right")
+    for patch in [
+        ("sight", 600, 465, 80, 70, 2, 5),
+        ("compass", 480, 160, 355, 86, 30, 38),
+        ("map", 570, 740, 170, 145, 31, 41),
+        ("crew", 250, 760, 185, 155, 34, 49),
+        ("weapon", 860, 746, 180, 168, 34, 49),
+    ]:
+        separation(left, right, *patch)
+
+    # After landing, the ground here is about one 6 m cell away.
+    separation(read("ground-left"), read("ground-right"), "terrain",
+               260, 425, 145, 25, 5, 7)
+
     # Look down at the three screens and switch them to the cameras with B.
     change = np.abs(read("instruments") - read("cameras"))
     for center in (404, 656, 906):
         if change[470:530, center-50:center+50].mean() < 30:
             raise SystemExit(f"Camera missing at x={center}")
-    print("ok: distant sight, stereo instruments and three live cameras")
+    print("ok: terrain, distant sight, stereo instruments and three live cameras")
 
 
 def main():
