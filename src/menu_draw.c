@@ -475,7 +475,7 @@ float menu_scale(int width, int height)
     return scale >= 2 ? SDL_floorf(scale) : scale;
 }
 
-void menu_draw(Input *in, int width, int height, const Eye *head, const Eye *eye)
+void menu_draw(Input *in, int width, int height, const Eye *eye)
 {
     if (!in->menu.open || width <= 0 || height <= 0)
         return;
@@ -495,7 +495,7 @@ void menu_draw(Input *in, int width, int height, const Eye *head, const Eye *eye
     }
     glViewport(0, 0, width, height);
     if (eye)
-        stereo_overlay(head, eye, texture, (float)MENU_W / MENU_H);
+        stereo_overlay(eye, texture, (float)MENU_W / MENU_H);
     else {
         float x = 1, y = MENU_H * scale / height;
         const float corners[4][4] = {{-x, -y, 0, 1}, {x, -y, 0, 1}, {-x, y, 0, 1}, {x, y, 0, 1}};

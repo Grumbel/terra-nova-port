@@ -189,8 +189,9 @@ metre from the eyes so that both eyes can focus on the text.
   helmet sample regions of the finished panel texture. Panel positions and
   angles also give the intersections for the head and right controller.
   The head ray starts midway between the predicted eye positions and
-  follows their average forward direction. The same pose centres the
-  port menu 1.5 m ahead. The world size setting scales the metres per
+  follows their average forward direction. The port menu is fixed in
+  the room at z = −1.5 m. Recentering moves the room and the menu
+  together. The world size setting scales the metres per
   cell, leaving the headset poses and projection angles intact.
 - The game draws the mouse bitmap (`2320a8`) at `be5e0`, after saving
   the covered pixels in the record at `2320f4`. `be6e8` puts them back.

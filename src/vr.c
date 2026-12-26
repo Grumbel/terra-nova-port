@@ -50,6 +50,8 @@ static struct {
     XrPath hands[HANDS];
     XrEnvironmentBlendMode blend;
     Surface surfaces[2];
+    Eye left_eye;
+    float mirror_x, mirror_y;
     bool active, running, focused, drawn, egl;
     bool buttons[SDL_GAMEPAD_BUTTON_COUNT];
     int16_t axes[SDL_GAMEPAD_AXIS_COUNT];
@@ -663,7 +665,7 @@ static void copy(GLuint from, GLuint to, const Surface *s)
                       GL_NEAREST);
 }
 
-static bool draw_eye(const Surface *s, const Eye *head, const Eye *eye)
+static bool draw_eye(const Surface *s, const Eye *eye)
 {
     XrSwapchainImageAcquireInfo acquire = {.type = XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
     XrSwapchainImageWaitInfo wait = {.type = XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO,
@@ -683,7 +685,7 @@ static bool draw_eye(const Surface *s, const Eye *head, const Eye *eye)
         menu_picture(menu, s->width, s->height);
         glBindFramebuffer(GL_FRAMEBUFFER, s->samples);
     }
-    menu_draw(vr.input, s->width, s->height, head, eye);
+    menu_draw(vr.input, s->width, s->height, eye);
     copy(s->samples, s->joined, s);
     glBindFramebuffer(GL_FRAMEBUFFER, s->target);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s->images[number],
@@ -718,6 +720,7 @@ static bool draw_eyes(XrTime time, XrCompositionLayerProjectionView layers[2])
         axes_of(views[i].pose.orientation, eyes[i].axes);
     }
     Eye head = stereo_head(eyes);
+    vr.left_eye = eyes[LEFT];
     stereo_update(&vr.guest->capture, eyes, &head);
     // Use this frame's geometry and predicted pose before delivering clicks.
     if (vr.focused)
@@ -725,7 +728,7 @@ static bool draw_eyes(XrTime time, XrCompositionLayerProjectionView layers[2])
     read_controllers(time);
     for (int i = 0; i < 2; i++) {
         const Surface *s = &vr.surfaces[i];
-        if (!draw_eye(s, &head, &eyes[i]))
+        if (!draw_eye(s, &eyes[i]))
             return false;
         layers[i] = (XrCompositionLayerProjectionView){
             .type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW,
@@ -839,9 +842,20 @@ void vr_mirror(int width, int height)
     // Fill the window, and cut off what does not fit.
     float wide = (float)s->width / s->height * height / width;
     float x = SDL_max(wide, 1.f), y = SDL_max(1 / wide, 1.f);
+    vr.mirror_x = x;
+    vr.mirror_y = y;
     const float corners[4][4] = {{-x, -y, 0, 1}, {x, -y, 0, 1}, {-x, y, 0, 1}, {x, y, 0, 1}};
     glViewport(0, 0, width, height);
     render_texture(s->texture, corners);
+}
+
+const Eye *vr_mirror_eye(float *x, float *y)
+{
+    if (!vr.drawn)
+        return NULL;
+    *x = .5f + (*x - .5f) / vr.mirror_x;
+    *y = .5f + (*y - .5f) / vr.mirror_y;
+    return &vr.left_eye;
 }
 
 bool vr_save(const char *path)

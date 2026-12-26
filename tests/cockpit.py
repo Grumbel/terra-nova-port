@@ -45,14 +45,20 @@ script = """2000 key 1
 33000 left {work}/down.png
 33600 left {work}/map.png
 33700 pad 6
-33900 pad 12
-34100 pad 12
-34300 pad 0
-34500 pad 12
+33850 pad 12
+34000 pad 12
+34150 pad 12
+34300 pad 12
+34450 pad 0
+34600 pad 12
 {increase}
+36700 look 0 0
 36700 left {work}/menu-left.png
 36700 right {work}/menu-right.png
+36900 look 180 0
+36900 left {work}/menu-away.png
 36900 pad 6
+36900 left {work}/closed-away.png
 37100 look 0 -18
 37700 left {work}/large-left.png
 37700 right {work}/large-right.png
@@ -113,9 +119,11 @@ def check(work):
     if np.any(old[:, :, 1] > old[:, :, 0] + 60):
         raise SystemExit("A second cursor stayed at the old position")
 
-    # Start, Headset, World size. The menu stays at 1.5 m when looking down.
+    # Open while looking down, then face the room's fixed screen at 1.5 m.
     separation(read("menu-left"), read("menu-right"), "port menu",
                440, 350, 390, 230, 21, 24)
+    if not np.array_equal(read("menu-away"), read("closed-away")):
+        raise SystemExit("Port menu followed the head around")
     # Doubling the scale halves the disparity on the same piece of ground.
     separation(read("large-left"), read("large-right"), "scaled terrain",
                260, 425, 145, 25, 2, 4)
@@ -135,7 +143,7 @@ def main():
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as work:
         path = pathlib.Path(work) / "cockpit.txt"
-        increase = "\n".join(f"{34700+i*200} pad 14" for i in range(10))
+        increase = "\n".join(f"{34800+i*180} pad 14" for i in range(10))
         path.write_text(script.format(work=work, increase=increase))
         subprocess.run([args.program, "--headless", "--vr", "--saves", work,
                         "--config-dir", work, "--script", path, args.game], check=True, timeout=180)

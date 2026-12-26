@@ -329,9 +329,19 @@ static void mouse(Input *in, const SDL_Event *e)
     SDL_GetWindowSizeInPixels(in->window, &pw, &ph);
     if (!w || !h || !pw || !ph)
         return;
-    float scale = menu_scale(pw, ph);
-    float x = ((click ? e->button.x : e->motion.x) / w - .5f) * pw / scale + MENU_W / 2;
-    float y = ((click ? e->button.y : e->motion.y) / h - .5f) * ph / scale + MENU_H / 2;
+    float x = (click ? e->button.x : e->motion.x) / w;
+    float y = (click ? e->button.y : e->motion.y) / h;
+    const Eye *eye = vr_mirror_eye(&x, &y);
+    if (eye) {
+        if (!stereo_overlay_point(eye, (float)MENU_W / MENU_H, &x, &y))
+            return;
+        x *= MENU_W;
+        y *= MENU_H;
+    } else {
+        float scale = menu_scale(pw, ph);
+        x = (x - .5f) * pw / scale + MENU_W / 2;
+        y = (y - .5f) * ph / scale + MENU_H / 2;
+    }
     int left = listing(m) ? SLOT_LEFT : MENU_X;
     int right = listing(m) ? SLOT_RIGHT : MENU_RIGHT;
     int rows = listing(m) ? SDL_min(m->count, SLOT_ROWS) : m->count;

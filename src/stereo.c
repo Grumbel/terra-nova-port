@@ -6,6 +6,7 @@
 static const float meters_per_cell = 6;   // Fine terrain grid, see docs/assets.md
 static const float cockpit_distance = 10; // The aim is far away, too.
 static const float screen_distance = 3, screen_width = 3.4f;
+static const float menu_distance = 1.5f, menu_width = 1.9f;
 static const float lens = 1.1f, pixel_aspect = 1.2f; // Of the game, see capture.c
 
 static struct {
@@ -231,16 +232,29 @@ static void panel(const Eye *eye, const float window[4], GLuint texture, const f
     render_texture(texture, corners);
 }
 
-void stereo_overlay(const Eye *head, const Eye *eye, GLuint texture, float aspect)
+void stereo_overlay(const Eye *eye, GLuint texture, float aspect)
 {
-    float window[4], corner[3], across[3], down[3];
+    const float height = menu_width / aspect;
+    const float corner[3] = {-menu_width / 2, height / 2, -menu_distance};
+    const float across[3] = {menu_width, 0, 0}, down[3] = {0, -height, 0};
+    float window[4];
     projection(eye, window);
-    for (int i = 0; i < 3; i++) {
-        across[i] = 1.9f * head->axes[0][i];
-        down[i] = -1.9f / aspect * head->axes[1][i];
-        corner[i] = head->position[i] - 1.5f * head->axes[2][i] - (across[i] + down[i]) / 2;
-    }
     panel(eye, window, texture, corner, across, down);
+}
+
+bool stereo_overlay_point(const Eye *eye, float aspect, float *x, float *y)
+{
+    float u = eye->left + *x * (eye->right - eye->left);
+    float v = eye->top + *y * (eye->bottom - eye->top);
+    float ray[3];
+    for (int i = 0; i < 3; i++)
+        ray[i] = u * eye->axes[0][i] + v * eye->axes[1][i] - eye->axes[2][i];
+    if (ray[2] >= 0 || eye->position[2] <= -menu_distance)
+        return false;
+    float t = (-menu_distance - eye->position[2]) / ray[2];
+    *x = .5f + (eye->position[0] + t * ray[0]) / menu_width;
+    *y = .5f - (eye->position[1] + t * ray[1]) * aspect / menu_width;
+    return *x >= 0 && *x <= 1 && *y >= 0 && *y <= 1;
 }
 
 void stereo_draw(Capture *c, const Eye *eye, int width, int height, float scale)

@@ -65,7 +65,7 @@ typedef struct {
 struct Input;
 void menu_init(struct Input *in, const char *config);
 bool menu_event(struct Input *in, const SDL_Event *event);
-void menu_draw(struct Input *in, int width, int height, const Eye *head, const Eye *eye);
+void menu_draw(struct Input *in, int width, int height, const Eye *eye);
 void menu_resume(struct Input *in);
 void menu_quit(void);
 void menu_request(struct Input *in);

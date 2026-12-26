@@ -16,6 +16,8 @@ bool vr_active(void);
 bool vr_frame(void);
 /* The left eye into the window */
 void vr_mirror(int width, int height);
+/* Undo the mirror's crop for a point in the window, in fractions. */
+const Eye *vr_mirror_eye(float *x, float *y);
 /* For scripts: save both eyes, side by side. */
 bool vr_save(const char *path);
 void vr_recenter(void);

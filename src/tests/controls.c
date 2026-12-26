@@ -204,6 +204,16 @@ static void check_head(void)
     Eye head = stereo_head(eyes);
     assert(SDL_fabsf(head.position[0] - .1f) < .00001f);
     assert(head.axes[2][0] == 0 && head.axes[2][2] == 1);
+
+    // Lean right and up. The centre of the room's menu moves left and down.
+    Eye eye = {.position = {.3f, .15f, 0},
+               .axes = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}},
+               .left = -1, .right = 1, .bottom = -1, .top = 1};
+    float x = .4f, y = .55f;
+    assert(stereo_overlay_point(&eye, 4.f / 3, &x, &y));
+    assert(SDL_fabsf(x - .5f) < .00001f && SDL_fabsf(y - .5f) < .00001f);
+    eye.axes[0][0] = eye.axes[2][2] = -1;
+    assert(!stereo_overlay_point(&eye, 4.f / 3, &x, &y));
 }
 
 int main(void)

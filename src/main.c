@@ -149,10 +149,10 @@ static void shot(void *user, const char *path, int eye)
         if (h->headset)
             vr_head_pointer(&h->input, &head);
         stereo_draw(&h->guest.capture, &view, width, height, h->input.menu.settings[SCALE] / 100.f);
-        menu_draw(&h->input, width, height, &head, &view);
+        menu_draw(&h->input, width, height, &view);
     } else {
         render_draw(&h->guest.capture, width, height);
-        menu_draw(&h->input, width, height, NULL, NULL);
+        menu_draw(&h->input, width, height, NULL);
     }
     if (!render_save(path, width, height))
         fprintf(stderr, "%s: %s\n", path, SDL_GetError());
@@ -169,7 +169,7 @@ static void draw(Host *h)
         vr_mirror(width, height);
     else {
         render_draw(&h->guest.capture, width, height);
-        menu_draw(&h->input, width, height, NULL, NULL);
+        menu_draw(&h->input, width, height, NULL);
     }
     if (waiting == headset) // The headset sets the pace.
         SDL_GL_SetSwapInterval(waiting = !headset);

@@ -96,8 +96,9 @@ controllers have fewer buttons and lack some functions.
 
 Press **Start**, **Guide**, **F12** or **F7** to pause and open the menu.
 Press the same button again to resume. In VR you can also hold the left
-trigger and click the right stick. The menu appears in both eyes and in
-the window. P still toggles the game's own pause separately.
+trigger and click the right stick. The menu stays on a screen 1.5 metres
+in front of the room's centre. You can turn or lean to look around it.
+P still toggles the game's own pause separately.
 
 Use the D-pad, left stick or arrows to move up and down and adjust values
 with left and right. A, Enter or Space selects. B, Escape or Backspace
