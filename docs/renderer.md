@@ -185,13 +185,21 @@ Steam. While the headset is in standby, it asks for no pictures.
 The [manual](https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/368600/manuals/Manual.pdf#page=21)
 describes the helmet displays. The installation's `_Extras/Armour Schematic.jpg`
 shows the proportions of the powered armour and the `SFC_PBA` pictures in
-`Image Collection` show its colours and optics. The model in `cockpit.c` uses
-a wraparound brow, dark green plates, ribbed seals and a raised weapon
-indicator. The shell continues around the back with a split headrest,
-vented shoulder panels and corrugated hoses. The ribs overlap the crown
-and neck coupling, with a window on each side for peripheral vision.
-The spacing is a VR adaptation. The instruments sit roughly a
-metre from the eyes so that both eyes can focus on the text.
+`Image Collection` show its colours and optics. Each suit takes its
+visor shape, colours and instrument arrangement from the corresponding
+2D cockpit. The sides and backs extend those designs around the pilot.
+
+| Suit | Visor and controls | Behind the pilot |
+| --- | --- | --- |
+| Standard | Slotted charcoal rim, brass latches and a green XR-5 brow | Split headrest on rails, vented shoulders and corrugated hoses |
+| Scout | Wide silver rim, blue vanes, optical pods and slim display supports | An oval frame with two tapered pads and blue shoulder vents |
+| Heavy | Squared green armour, brass seal and recessed displays | Thick bolsters, twin cooling fans and paired hoses |
+
+The three `helmet_*.c` files define the shell, display housings and
+instrument planes for each suit. They share the crown, collar, mesh
+builder and shaders in `cockpit.c`. The spacing is a VR adaptation.
+The instruments sit roughly a metre from the eyes so that both eyes
+can focus on the text.
 
 - The game still draws the instruments and the extra views. The faces of the
   helmet sample regions of the finished panel texture. Panel positions and

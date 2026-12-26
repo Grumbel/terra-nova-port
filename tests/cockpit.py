@@ -37,11 +37,17 @@ choose_suit = """22200 move -640 -480
 23700 move -640 -480
 24000 move 514 444"""
 
-exercise = """28100 look 0 -29
+displays = """28100 look 0 -29
+28300 left {work}/down.png
 28900 left {work}/instruments.png
 29000 key 0x30
 30000 left {work}/cameras.png
-30100 look 0 -18
+30000 look 180 0
+30000 left {work}/back-left.png
+30000 right {work}/back-right.png
+"""
+
+exercise = """30100 look 0 -18
 30900 left {work}/ground-left.png
 30900 right {work}/ground-right.png
 31000 key 0x30
@@ -52,7 +58,7 @@ exercise = """28100 look 0 -29
 32300 left {work}/immediate.png
 32300 look 18 5
 32400 look 0 -29
-33000 left {work}/down.png
+33000 left {work}/map-aim.png
 33600 left {work}/map.png
 33700 pad 6
 33850 pad 12
@@ -72,14 +78,11 @@ exercise = """28100 look 0 -29
 37100 look 0 -18
 37700 left {work}/large-left.png
 37700 right {work}/large-right.png
-37700 look 180 0
-37700 left {work}/back-left.png
-37700 right {work}/back-right.png
 37800 quit
 """
 
 
-def check(work, suit):
+def check(work, suit, helmets):
     def read(name):
         with Image.open(work / (name + ".png")) as image:
             return np.array(image.convert("RGB"), float)
@@ -96,6 +99,7 @@ def check(work, suit):
     left, right = read("left"), read("right")
     for patch in [
         ("sight", 600, 465, 80, 70, 2, 5),
+        ("visor rim", 70, 312, 80, 330, 28, 36),
         ("compass", 480, 160, 355, 86, 30, 38),
         ("map", 570, 740, 170, 145, 31, 41),
         ("crew", 250, 760, 185, 155, 34, 49),
@@ -104,13 +108,18 @@ def check(work, suit):
         name, *region = patch
         separation(left, right, f"{suit} {name}", *region)
 
-    if suit != "standard":
-        print(f"ok: {suit} sight and instruments")
-        return
-
-    # After landing, the ground here is about one 6 m cell away.
-    separation(read("ground-left"), read("ground-right"), "terrain",
-               260, 425, 145, 25, 5, 7)
+    # Compare solid parts of the shell, away from the live instrument textures.
+    back = read("back-left"), read("back-right")
+    # The Standard suit has raised side pads on its headrest.
+    near, far = (38, 43) if suit == "standard" else (34, 39)
+    separation(*back, f"{suit} headrest", 495, 305, 118, 255, near, far)
+    separation(*back, f"{suit} shoulder", 68, 300, 225, 230, 39, 48)
+    visor = left[365:575, 68:150]
+    seat = back[0][230:710:3, 150:1130:3]
+    for other, (rim, pads) in helmets.items():
+        if np.abs(rim - visor).mean() < 5 or np.abs(pads - seat).mean() < 5:
+            raise SystemExit(f"{suit} shares the {other} visor or seat")
+    helmets[suit] = visor.copy(), seat.copy()
 
     # Look down at the three screens and switch them to the cameras with B.
     change = np.abs(read("instruments") - read("cameras"))
@@ -126,6 +135,14 @@ def check(work, suit):
         if len(x) < 10 or abs(x.mean() - 30) > radius or abs(y.mean() - 30) > radius:
             raise SystemExit(f"Head pointer missed the {name} view")
 
+    cursor("instruments", 0, 656, 6)
+    if suit != "standard":
+        print(f"ok: {suit} helmet, sight, instruments, cameras and map pointer")
+        return
+
+    # After landing, the ground here is about one 6 m cell away.
+    separation(read("ground-left"), read("ground-right"), "terrain",
+               260, 425, 145, 25, 5, 7)
     cursor("aim", 1, 642, 6)
     cursor("immediate", 1, 642, 6)
     cursor("map", 0, 656, 6)
@@ -143,11 +160,8 @@ def check(work, suit):
     separation(read("large-left"), read("large-right"), "scaled terrain",
                260, 425, 145, 25, 2, 4)
 
-    # Turn around. The raised pads are closer than the row of blue lamps.
-    back = read("back-left"), read("back-right")
-    separation(*back, "headrest", 495, 305, 118, 255, 38, 43)
+    # The row of blue lamps sits farther back than the pads.
     separation(*back, "rear lights", 545, 196, 230, 62, 31, 35)
-    separation(*back, "shoulder grille", 68, 300, 225, 230, 42, 48)
     print("ok: terrain, sight, instruments, cameras, head pointer, port menu and rear helmet")
 
 
@@ -157,16 +171,17 @@ def main():
     parser.add_argument("game")
     args = parser.parse_args()
     increase = "\n".join(f"{34800+i*180} pad 14" for i in range(10))
+    helmets = {}
     for suit, offset in [("standard", 0), ("scout", 14), ("heavy", 28)]:
         with tempfile.TemporaryDirectory() as work:
             path = pathlib.Path(work) / "cockpit.txt"
             outfit = choose_suit.format(offset=offset) if offset else "24000 move 0 -15"
-            script = mission + (exercise if not offset else "28100 quit\n")
+            script = mission + displays + (exercise if not offset else "30100 quit\n")
             path.write_text(script.format(work=work, outfit=outfit, increase=increase))
             subprocess.run([args.program, "--headless", "--vr", "--saves", work,
                             "--config-dir", work, "--script", path, args.game], check=True,
                            timeout=180)
-            check(path.parent, suit)
+            check(path.parent, suit, helmets)
 
 
 if __name__ == "__main__":
