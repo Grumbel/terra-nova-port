@@ -53,6 +53,9 @@ script = """2000 key 1
 36400 look 0 -18
 37000 left {work}/large-left.png
 37000 right {work}/large-right.png
+37000 look 180 0
+37000 left {work}/back-left.png
+37000 right {work}/back-right.png
 37100 quit
 """
 
@@ -114,7 +117,13 @@ def check(work):
     # Doubling the scale halves the disparity on the same piece of ground.
     separation(read("large-left"), read("large-right"), "scaled terrain",
                260, 425, 145, 25, 2, 4)
-    print("ok: terrain, sight, instruments, live cameras, head pointer and debug menu")
+
+    # Turn around. The raised pads are closer than the row of blue lamps.
+    back = read("back-left"), read("back-right")
+    separation(*back, "headrest", 495, 305, 118, 255, 38, 43)
+    separation(*back, "rear lights", 545, 196, 230, 62, 31, 35)
+    separation(*back, "shoulder grille", 68, 300, 225, 230, 42, 48)
+    print("ok: terrain, sight, instruments, cameras, head pointer, debug menu and rear helmet")
 
 
 def main():

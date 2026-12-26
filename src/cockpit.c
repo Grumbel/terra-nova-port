@@ -139,11 +139,16 @@ enum {
     OPTIC = 0x678eff
 };
 
+static Vec color_of(unsigned rgb)
+{
+    return (Vec){(rgb >> 16) / 255.f, ((rgb >> 8) & 255) / 255.f, (rgb & 255) / 255.f};
+}
+
 /* A chamfered casting with a bevel catching the light along the front. */
 static void plate(Plane p, float x, float y, float w, float h, float front, float thickness,
                   float cut, float bevel, unsigned rgb)
 {
-    Vec color = {(rgb >> 16) / 255.f, ((rgb >> 8) & 255) / 255.f, (rgb & 255) / 255.f};
+    Vec color = color_of(rgb);
     Vertex rim[3][8];
     for (int j = 0; j < 3; j++) {
         float inset = j == 2 ? bevel : 0;
@@ -227,8 +232,9 @@ static void sight(Plane p, float pixel_width, float pixel_height)
    adjacent plates and leave the sides open for peripheral vision. */
 static void surround(void)
 {
-    for (int i = -4; i <= 4; i++) {
-        float angle = 19 * i, s = sinf(angle * SDL_PI_F / 180), c = cosf(angle * SDL_PI_F / 180);
+    for (int i = -9; i <= 9; i++) {
+        float angle = 360.f / 19 * i, s = sinf(angle * SDL_PI_F / 180),
+              c = cosf(angle * SDL_PI_F / 180);
         for (int j = -1; j <= 1; j += 2) {
             Plane p = plane((Vec){728 * s, j > 0 ? 866 : -1000, 728 * c}, angle, -j * 58);
             plate(p, 0, 0, 480, 890, -118, 184, 45, 21, SEAL);
@@ -266,9 +272,164 @@ static void nameplate(Plane p)
             }
 }
 
+/* Close the centre of the segmented crown and collar. The outer lip
+   overlaps the ribs so that leaning cannot open a view through a seam. */
+static void cap(int side)
+{
+    Plane p = plane((Vec){0, side > 0 ? 1160 : -1294, 0}, 0, -side * 90);
+    plate(p, 0, 0, 1480, 1480, -55, 190, 424, 38, SEAL);
+    plate(p, 0, 0, 1070, 1070, -20, 86, 318, 24, ARMOUR);
+    plate(p, 0, 0, 944, 944, 10, 78, 276, 27, FRAME);
+    plate(p, 0, 0, 792, 792, 25, 52, 234, 18, SEAL);
+    if (side > 0) {
+        for (int i = -4; i <= 4; i++)
+            plate(p, 0, 78 * i, 705 - 24 * i * i, 69, 48, 46, 22, 16, RUBBER);
+    } else {
+        // Stepped coupling at the neck of the suit.
+        for (int i = 0; i < 4; i++) {
+            float w = 736 - 110 * i;
+            plate(p, 0, 0, w, w, 44 + 19 * i, 40, w * .29f, 14, i == 0 ? ARMOUR : RUBBER);
+            plate(p, 0, 0, w - 61, w - 61, 48 + 19 * i, 21, (w - 61) * .29f, 7, SEAL);
+        }
+    }
+    for (int i = -1; i <= 1; i += 2)
+        for (int j = -1; j <= 1; j += 2)
+            bolt(p, i * 307, j * 307, 10);
+}
+
+/* The split headrest sits proud of the rear armour on two guide rails. */
+static void headrest(void)
+{
+    Plane back = plane((Vec){0, 0, -1000}, 180, 0);
+    plate(back, 0, -65, 1030, 1910, -202, 180, 82, 30, SEAL);
+    plate(back, 0, -34, 862, 1504, -123, 164, 121, 37, ARMOUR);
+    plate(back, 0, -24, 736, 1320, -81, 115, 116, 35, FRAME);
+    plate(back, 0, -14, 618, 1112, -60, 106, 109, 20, SEAL);
+    for (int i = -1; i <= 1; i += 2) {
+        float x = i * 338;
+        plate(back, x, -23, 80, 1070, -61, 122, 34, 13, RUBBER);
+        plate(back, x, -23, 41, 1010, -43, 62, 18, 8, STEEL);
+        plate(back, x, -23, 15, 992, -40, 16, 5, 3, FRAME);
+        for (int j = -1; j <= 1; j += 2) {
+            plate(back, x, j * 323, 134, 196, -9, 124, 28, 18, PAINT);
+            plate(back, x, j * 323, 94, 58, 2, 28, 12, 6, SEAL);
+            plate(back, x, j * 323, 71, 31, 8, 24, 9, 6, BRASS);
+            bolt(back, x, j * 323 + 58, -9);
+            bolt(back, x, j * 323 - 58, -9);
+        }
+    }
+
+    // Recessed centre and raised side pads.
+    plate(back, 0, 60, 598, 732, 22, 136, 114, 44, RUBBER);
+    plate(back, 0, 60, 512, 650, 61, 96, 95, 34, SEAL);
+    for (int j = -3; j <= 3; j++)
+        plate(back, 0, 60 + 78 * j, 388 - 9 * j * j, 74, 82 + 3 * j * j, 77, 29, 19, RUBBER);
+    for (int i = -1; i <= 1; i += 2) {
+        Plane wing = plane((Vec){-i * 212, 60, -905}, 180 + i * 23, 0);
+        plate(wing, 0, 0, 163, 650, 25, 144, 64, 24, SEAL);
+        plate(wing, 0, 0, 143, 608, 62, 109, 57, 34, RUBBER);
+    }
+
+    Plane top = plane((Vec){0, 443, -1000}, 180, 0);
+    plate(top, 0, 57, 512, 184, -41, 109, 57, 20, ARMOUR);
+    plate(top, 0, 52, 382, 50, -30, 48, 16, 7, SEAL);
+    for (int i = -4; i <= 4; i++)
+        plate(top, i * 37, 52, 27, 16, -24, 10, 5, 3, abs(i) < 3 ? OPTIC : FRAME);
+    nameplate(top);
+
+    Plane neck = plane((Vec){0, -545, -930}, 180, 19);
+    plate(neck, 0, -34, 713, 544, -103, 270, 114, 46, RUBBER);
+    plate(neck, 0, 0, 592, 425, -48, 170, 95, 34, ARMOUR);
+    plate(neck, 0, 0, 463, 294, -33, 99, 69, 19, SEAL);
+    for (int j = -3; j <= 3; j++)
+        plate(neck, 0, j * 36, 407 - 10 * j * j, 23, -10, 42, 9, 6, FRAME);
+}
+
+/* A corrugated line runs up each exchanger. Sweep the rings normal
+   to an elliptical bend so the ends go back into the fittings. */
+static void hose(Plane p, float x)
+{
+    enum { SIDES = 12, STEPS = 80 };
+    Vertex rings[2][SIDES];
+    for (int i = 0; i <= STEPS; i++) {
+        float a = SDL_PI_F * i / STEPS;
+        float y = -425 * cosf(a), z = 167 * sinf(a);
+        float dy = 425 * sinf(a), dz = 167 * cosf(a), length = hypotf(dy, dz);
+        int end = SDL_min(i, STEPS - i);
+        float radius = end < 7 ? 44 : end < 10 ? 38 : i % 2 ? 31 : 35;
+        Vec color = color_of(end < 7 ? STEEL : end < 10 ? BRASS : FRAME);
+        Vertex *ring = rings[i % 2], *last = rings[1 - i % 2];
+        for (int j = 0; j < SIDES; j++) {
+            float b = 2 * SDL_PI_F * j / SIDES, r = radius * sinf(b) / length;
+            Vec v = point(p, x + radius * cosf(b), y + 22 - r * dz, z + r * dy);
+            ring[j] = (Vertex){v, color, -1, 0};
+        }
+        if (i)
+            for (int j = 0; j < SIDES; j++) {
+                int k = (j + 1) % SIDES;
+                quad(last[j], last[k], ring[k], ring[j]);
+            }
+    }
+    for (int i = -1; i <= 1; i += 2) {
+        plate(p, x, 22 + i * 425, 148, 166, 12, 144, 43, 16, ARMOUR);
+        plate(p, x, 22 + i * 425, 118, 128, 24, 53, 38, 9, SEAL);
+    }
+}
+
+/* Shoulder returns. The low side windows between the temple and these
+   uprights keep the pilot's peripheral view clear. */
+static void shoulder(int side)
+{
+    Plane p = plane((Vec){side * 663, 0, -790}, side * 140, 0);
+    plate(p, 0, -59, 1050, 1920, -157, 212, 84, 36, SEAL);
+    plate(p, 0, -33, 664, 1480, -86, 177, 115, 36, RUBBER);
+    plate(p, 0, -16, 585, 1300, -50, 124, 96, 27, ARMOUR);
+    plate(p, 0, 78, 485, 968, -23, 112, 78, 19, FRAME);
+    plate(p, 0, 120, 387, 754, -6, 99, 76, 20, SEAL);
+
+    // Heat exchanger with a protective rib down its centre.
+    for (int i = -6; i <= 6; i++)
+        plate(p, 0, 120 + 50 * i, 335 - 2 * i * i, 36, 19, 51, 14, 9, RUBBER);
+    plate(p, 0, 120, 47, 783, 43, 82, 18, 10, FRAME);
+    for (int j = -1; j <= 1; j += 2) {
+        plate(p, 0, 120 + 342 * j, 217, 101, 57, 95, 32, 13, PAINT);
+        for (int i = -1; i <= 1; i += 2)
+            bolt(p, 75 * i, 120 + 342 * j, 57);
+    }
+    plate(p, 0, -422, 406, 220, 0, 173, 64, 24, FRAME);
+    plate(p, 0, -422, 312, 131, 12, 98, 38, 13, SEAL);
+    for (int i = -2; i <= 2; i++)
+        plate(p, i * 48, -422, 34, 85, 26, 34, 11, 6, i < 1 ? BRASS : RUBBER);
+
+    hose(p, side * 251);
+
+    Plane jamb = plane((Vec){side * 1006, 0, -328}, side * 108, 0);
+    plate(jamb, 0, -67, 598, 1870, -139, 247, 91, 23, SEAL);
+    plate(jamb, 0, -22, 445, 1400, -66, 138, 79, 24, FRAME);
+    plate(jamb, 0, 23, 356, 1260, -14, 122, 120, 34, ARMOUR);
+    plate(jamb, 0, 28, 235, 987, 8, 72, 98, 28, SEAL);
+    for (int j = -7; j <= 7; j++)
+        plate(jamb, 0, 28 + j * 58, 186 - j * j, 45, 37, 63, 18, 11, RUBBER);
+    plate(jamb, -side * 144, 23, 56, 1068, 14, 85, 22, 12, PAINT);
+    for (int j = -1; j <= 1; j += 2) {
+        Plane rim = plane((Vec){side * 1030, j > 0 ? 555 : -596, 106}, side * 85, -j * 18);
+        plate(rim, 0, 0, 821, 547, -101, 195, 106, 27, SEAL);
+        plate(rim, 0, 0, 698, 449, -54, 152, 72, 24, ARMOUR);
+        plate(rim, 0, 0, 482, 265, -22, 88, 61, 24, FRAME);
+        plate(rim, 0, 0, 351, 118, 0, 78, 31, 11, SEAL);
+        for (int k = -1; k <= 1; k++)
+            plate(rim, k * 91, 0, 74, 24, 8, 16, 8, 5, k ? STEEL : OPTIC);
+    }
+}
+
 static void shell(void)
 {
     surround();
+    headrest();
+    for (int i = -1; i <= 1; i += 2) {
+        cap(i);
+        shoulder(i);
+    }
     Plane brow = plane(instruments[BROW].center, 0, -22);
     plate(brow, 0, 117, 1850, 454, -57, 190, 92, 28, RUBBER);
     plate(brow, 0, 46, 1610, 302, -39, 140, 82, 22, ARMOUR);
@@ -314,6 +475,7 @@ static void shell(void)
         // Ribbed temple seals and the return around the ear.
         Plane side = plane((Vec){i * 1000, 0, 546}, i * 67, 0);
         plate(side, 0, 45, 470, 1400, -168, 260, 112, 39, SEAL);
+        plate(side, 0, 711, 556, 413, -153, 270, 74, 30, RUBBER);
         plate(side, 0, 20, 355, 1280, -92, 180, 118, 36, RUBBER);
         plate(side, 0, 0, 302, 1174, -58, 134, 96, 22, FRAME);
         plate(side, 0, 0, 245, 965, -38, 92, 97, 18, SEAL);

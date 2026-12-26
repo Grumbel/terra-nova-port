@@ -178,7 +178,10 @@ describes the helmet displays. The installation's `_Extras/Armour Schematic.jpg`
 shows the proportions of the powered armour and the `SFC_PBA` pictures in
 `Image Collection` show its colours and optics. The model in `cockpit.c` uses
 a wraparound brow, dark green plates, ribbed seals and a raised weapon
-indicator. The spacing is a VR adaptation. The instruments sit roughly a
+indicator. The shell continues around the back with a split headrest,
+vented shoulder panels and corrugated hoses. The ribs overlap the crown
+and neck coupling, with a window on each side for peripheral vision.
+The spacing is a VR adaptation. The instruments sit roughly a
 metre from the eyes so that both eyes can focus on the text.
 
 - The game still draws the instruments and the extra views. The faces of the
