@@ -25,8 +25,13 @@ const Frame *render_update(Capture *c, bool *fresh);
 void render_scene(Capture *c, const Frame *f, const RenderView *view);
 /* The rest as a texture, with or without a hole for the main scene */
 GLuint render_panel(Capture *c, const Frame *f, bool hole);
+/* Position the cursor independently of the captured picture. Negative
+   coordinates restore the original location. */
+void render_cursor(float x, float y);
+/* Shared by flat panels and the cockpit. */
+extern const char render_panel_source[];
 /* A texture with its corners in clip space: bottom left, bottom right, top
    left, top right */
 void render_texture(GLuint texture, const float corners[4][4]);
 /* Draw the current vertex array with the premultiplied panel texture. */
-void render_draw_panel(GLuint texture, GLint sampler, GLenum mode, int count);
+void render_draw_panel(GLuint program, GLuint texture, GLenum mode, int count);

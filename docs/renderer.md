@@ -188,6 +188,13 @@ metre from the eyes so that both eyes can focus on the text.
   follows their average forward direction. The same pose centres the
   debug menu 1.5 m ahead. The world size setting scales the metres per
   cell, leaving the headset poses and projection angles intact.
+- The game draws the mouse bitmap (`2320a8`) at `be5e0`, after saving
+  the covered pixels in the record at `2320f4`. `be6e8` puts them back.
+  Capture both with the frame. If the visible pixels match the sprite,
+  restore the background in the headset panel and sample the cursor
+  separately at the current head hit. Its position can then change
+  between game frames on the sight, instrument faces and menu screen.
+  The game still chooses the cursor shape and handles targeting.
 - The sight stays 10 m away at the angular size of the original view. The
   opening follows the inside of the painted visors, leaving the rim and the
   weapon indicator off the sight. Zoom draws a magnified view there.
@@ -199,7 +206,8 @@ With `--headless`, `look YAW PITCH` records for a head looking right and up by
 those angles in degrees. Allow a frame for the game to collect the scene.
 `left FILE` and `right FILE` save the eyes with 64 mm separation. `shot FILE`
 still saves the desktop view. Adding `--vr` to a headless run points the
-mouse on each eye capture. Allow another game frame to see it move.
+mouse on each eye capture. Two poses at the same script time exercise
+cursor movement without advancing the game.
 Run `python3 tests/cockpit.py PROGRAM GAME-DIRECTORY`
 in the development shell to check separation, cameras, aim and the menu.
 

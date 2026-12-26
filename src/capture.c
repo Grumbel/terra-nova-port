@@ -43,6 +43,8 @@ enum {
 
 /* Its data */
 enum {
+    CURSOR_IMAGE = 0x2320a8,
+    CURSOR_SAVE = 0x2320f4,
     CANVAS = 0x2361a0,
     MAP = 0x146fb4,
     VIEW_POSITION = 0x14d2b2,
@@ -868,11 +870,54 @@ static void swap(Frame **a, Frame **b)
     *b = f;
 }
 
+/* The game saves the background before drawing its transparent bitmap
+   (be5e0) and restores it on motion (be6e8). Take both while the guest
+   is stopped. Accept only an image that matches the displayed pixels. */
+static void capture_cursor(Guest *g, Frame *f)
+{
+    CursorImage *c = &f->cursor;
+    c->width = 0;
+    const uint8_t *image = data(g, CURSOR_IMAGE), *save = data(g, CURSOR_SAVE);
+    int w = get16(image + 8), h = get16(image + 10);
+    int pitch = get16(image + 12), stride = get16(save + 20);
+    if (!save[28] || !w || !h || w > CURSOR_SIZE || h > CURSOR_SIZE || w != get16(save + 16) ||
+        h != get16(save + 18) || pitch < w || stride < w)
+        return;
+    const uint8_t *sprite = guest_at(g, get32(image), pitch * h);
+    const uint8_t *behind = guest_at(g, get32(save + 8), stride * h);
+    if (!sprite || !behind)
+        return;
+    c->left = (int16_t)get16(save + 4);
+    c->top = (int16_t)get16(save + 6);
+    c->hot_x = (int16_t)get16(image + 16);
+    c->hot_y = (int16_t)get16(image + 18);
+    const Picture *p = &f->picture;
+    bool visible = false;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            int u = c->left + x, v = c->top + y;
+            uint8_t pixel = sprite[y * pitch + x];
+            c->pixels[y * w + x] = pixel;
+            if (u < 0 || v < 0 || u >= p->width || v >= p->height)
+                continue;
+            uint8_t shown = p->pixels[v * p->width + u];
+            if (pixel && pixel != shown)
+                return;
+            visible |= pixel != 0;
+            c->background[y * w + x] = pixel ? behind[y * stride + x] : shown;
+        }
+    if (visible) {
+        c->width = w;
+        c->height = h;
+    }
+}
+
 /* Views that weren't drawn again stay as long as the picture has their marks,
    as in a pause. */
 static void publish(Guest *g)
 {
     Capture *c = &g->capture;
+    capture_cursor(g, c->work);
     for (int i = 0; i < SCENES; i++)
         c->work->scenes[i].valid = c->drawn[i] && locate(g, i);
     SDL_LockMutex(c->lock);

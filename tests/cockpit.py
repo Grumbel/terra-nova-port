@@ -38,6 +38,9 @@ script = """2000 key 1
 31100 look 18 5
 31700 left {work}/turn.png
 32300 left {work}/aim.png
+32300 look -12 5
+32300 left {work}/immediate.png
+32300 look 18 5
 32400 look 0 -29
 33000 left {work}/down.png
 33600 left {work}/map.png
@@ -88,8 +91,8 @@ def check(work):
         if change[470:530, center-50:center+50].mean() < 30:
             raise SystemExit(f"Camera missing at x={center}")
 
-    # The first eye capture at each pose sets the mouse. Allow a game
-    # frame for the sight (green) or map cursor (red) to follow.
+    # The shape and colour still come from the game. Change the head
+    # pose twice within a single game frame to check the position.
     def cursor(name, channel, center, radius):
         patch = read(name)[450:510, center-30:center+30]
         y, x = np.where(patch[:, :, channel] > patch[:, :, 1-channel] + 60)
@@ -97,7 +100,12 @@ def check(work):
             raise SystemExit(f"Head pointer missed the {name} view")
 
     cursor("aim", 1, 642, 6)
+    cursor("immediate", 1, 642, 6)
     cursor("map", 0, 656, 6)
+    # The old sight would be 30 degrees to the right of the new one.
+    old = read("immediate")[450:510, 912:986]
+    if np.any(old[:, :, 1] > old[:, :, 0] + 60):
+        raise SystemExit("A second cursor stayed at the old position")
 
     # Share opens the menu. Down and right raise world size. The menu
     # itself is at 1.5 m, even when looking down.

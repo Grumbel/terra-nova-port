@@ -84,9 +84,18 @@ typedef struct {
     int texture_count; // They stay until the end.
 } SceneAssets;
 
+/* The mouse image and the pixels saved under it. A zero width leaves
+   the cursor in the picture, as on the desktop. */
+enum { CURSOR_SIZE = 64 };
+typedef struct {
+    int left, top, width, height, hot_x, hot_y;
+    uint8_t pixels[CURSOR_SIZE * CURSOR_SIZE], background[CURSOR_SIZE * CURSOR_SIZE];
+} CursorImage;
+
 /* A finished frame: the picture of the game and the views that belong to it,
    the main one first */
 typedef struct {
     Picture picture;
+    CursorImage cursor;
     Scene scenes[SCENES];
 } Frame;

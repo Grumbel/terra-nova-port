@@ -3,7 +3,7 @@
 #include "glutil.h"
 #include <math.h>
 
-enum { UNIT_PALETTE, UNIT_TABLES, UNIT_PIXELS, UNIT_CELLS, UNIT_FINE, UNIT_REFLECTION };
+enum { UNIT_PALETTE, UNIT_TABLES, UNIT_PIXELS, UNIT_CELLS, UNIT_FINE, UNIT_REFLECTION, UNIT_CURSOR };
 enum { CHUNK = 32, FINE_CHUNKS = 16, COARSE_CHUNKS = 8 };
 
 static const float far_z = 2000;
@@ -361,13 +361,27 @@ static const char quad_in_space_vertex[] = "uniform vec4 corners[4];\n"
                                            "    gl_Position = corners[gl_VertexID];\n"
                                            "}\n";
 
+/* The cursor uses the same UVs as the instruments. The eyes see it at
+   the depth of the surface it hits, including the distant sight. */
+const char render_panel_source[] =
+    "uniform sampler2D panel, cursor;\n"
+    "uniform vec4 cursor_rect;\n"
+    "vec4 panel_pixel(vec2 uv) {\n"
+    "    vec4 base = texture(panel, uv);\n"
+    "    vec2 p = vec2(uv.x, 1.0 - uv.y) * cursor_rect.xy + cursor_rect.zw;\n"
+    "    if (all(greaterThanEqual(p, vec2(0))) && all(lessThan(p, vec2(1)))) {\n"
+    "        vec2 size = vec2(textureSize(cursor, 0));\n"
+    "        vec2 edge = floor(p * size + 0.5);\n"
+    "        vec2 pixel = edge + clamp((p * size - edge) * 2.0, -0.5, 0.5);\n"
+    "        vec4 c = textureLod(cursor, pixel / size, 0.0);\n"
+    "        return c + (1.0 - c.a) * base;\n"
+    "    }\n"
+    "    return base;\n"
+    "}\n";
+
 static const char copy_fragment[] = "in vec2 at;\n"
                                     "out vec4 result;\n"
-                                    "uniform sampler2D image;\n"
-                                    "void main()\n"
-                                    "{\n"
-                                    "    result = texture(image, at);\n"
-                                    "}\n";
+                                    "void main() { result = panel_pixel(at); }\n";
 
 static struct {
     GLuint sky, ground, object, picture, copy; // Programs
@@ -377,8 +391,8 @@ static struct {
     GLuint textures[SCENE_TEXTURES];
     float low[2][FINE_CHUNKS * FINE_CHUNKS], high[2][FINE_CHUNKS * FINE_CHUNKS];
     unsigned ground_serial, tiles_serial, clouds_serial;
-    int screen_width, screen_height;
-    const Frame *frame;
+    GLuint cursor;
+    float cursor_rect[4], original_rect[4], hot_x, hot_y;
 } r;
 
 /* Distances at which the lines of the haze start, measured in the game */
@@ -436,7 +450,7 @@ bool render_init(void)
     r.ground = make_program(ground_vertex, ground_fragment);
     r.object = make_program(object_vertex, object_fragment);
     r.picture = make_program(quad_vertex, picture_fragment);
-    r.copy = make_program(quad_in_space_vertex, copy_fragment);
+    r.copy = gl_program(render_panel_source, quad_in_space_vertex, copy_fragment);
     if (!r.sky || !r.ground || !r.object || !r.picture || !r.copy)
         return false;
     glUseProgram(r.ground);
@@ -453,6 +467,10 @@ bool render_init(void)
     r.clouds = gl_table(GL_TEXTURE_2D);
     r.screen = gl_table(GL_TEXTURE_2D);
     r.reflection = gl_table(GL_TEXTURE_2D);
+    r.cursor = gl_table(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     r.empty = gl_table(GL_TEXTURE_2D);
     bytes(1, 1, "");
     glGenVertexArrays(1, &r.plain_array);
@@ -470,8 +488,8 @@ bool render_init(void)
 
 void render_quit(void)
 {
-    GLuint textures[] = {r.palette, r.tables, r.cells[0], r.cells[1],  r.tiles,
-                         r.clouds,  r.screen, r.empty,    r.reflection};
+    GLuint textures[] = {r.palette, r.tables, r.cells[0], r.cells[1],   r.tiles,
+                         r.clouds,  r.screen, r.empty,    r.reflection, r.cursor};
     glDeleteTextures(SDL_arraysize(textures), textures);
     glDeleteTextures(SCENE_TEXTURES, r.textures);
     glDeleteTextures(1, &r.panel);
@@ -821,6 +839,57 @@ void render_draw(Capture *c, int width, int height)
         draw_picture(c, f, (width - w) / 2, (height - h) / 2, w, h, false);
 }
 
+/* Temporarily put the saved pixels back in the screen texture. Keep
+   the original intact for the desktop and for comparison shots. */
+static void patch_cursor(const Frame *f, bool restore)
+{
+    const CursorImage *c = &f->cursor;
+    const Picture *p = &f->picture;
+    int x = SDL_max(0, c->left), y = SDL_max(0, c->top);
+    int w = SDL_min(c->left + c->width, p->width) - x;
+    int h = SDL_min(c->top + c->height, p->height) - y;
+    const uint8_t *pixels = restore ? p->pixels + y * p->width + x
+                                    : c->background + (y - c->top) * c->width + (x - c->left);
+    bind(UNIT_PIXELS, GL_TEXTURE_2D, r.screen);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, restore ? p->width : c->width);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, GL_RED_INTEGER, GL_UNSIGNED_BYTE, pixels);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+}
+
+static void upload_cursor(const Frame *f)
+{
+    const CursorImage *c = &f->cursor;
+    const Picture *p = &f->picture;
+    uint8_t rgba[CURSOR_SIZE * CURSOR_SIZE][4] = {0};
+    for (int i = 0; i < c->width * c->height; i++) {
+        if (!c->pixels[i])
+            continue;
+        for (int j = 0; j < 3; j++) {
+            uint8_t v = p->palette[3 * c->pixels[i] + j];
+            rgba[i][j] = v << 2 | v >> 4;
+        }
+        rgba[i][3] = 255;
+    }
+    bind(UNIT_CURSOR, GL_TEXTURE_2D, r.cursor);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, c->width, c->height, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                 rgba);
+    r.hot_x = (c->hot_x + 0.5f) / c->width;
+    r.hot_y = (c->hot_y + 0.5f) / c->height;
+    r.original_rect[0] = (float)p->width / c->width;
+    r.original_rect[1] = (float)p->height / c->height;
+    r.original_rect[2] = -(float)c->left / c->width;
+    r.original_rect[3] = -(float)c->top / c->height;
+}
+
+void render_cursor(float x, float y)
+{
+    memcpy(r.cursor_rect, r.original_rect, sizeof r.cursor_rect);
+    if (x >= 0 && y >= 0 && r.cursor_rect[0] > 0) {
+        r.cursor_rect[2] = r.hot_x - x * r.cursor_rect[0];
+        r.cursor_rect[3] = r.hot_y - y * r.cursor_rect[1];
+    }
+}
+
 GLuint render_panel(Capture *c, const Frame *f, bool hole)
 {
     enum { WIDTH = 1600, HEIGHT = 1200 };
@@ -846,7 +915,14 @@ GLuint render_panel(Capture *c, const Frame *f, bool hole)
     glBindFramebuffer(GL_FRAMEBUFFER, r.panel_buffer);
     glClearColor(0, 0, 0, 0);
     glClear(GL_COLOR_BUFFER_BIT);
+    if (f->cursor.width) {
+        upload_cursor(f);
+        patch_cursor(f, false);
+    } else
+        memcpy(r.original_rect, (float[]){0, 0, -1, -1}, sizeof r.original_rect);
     draw_picture(c, f, 0, 0, WIDTH, HEIGHT, hole);
+    if (f->cursor.width)
+        patch_cursor(f, true);
     glBindFramebuffer(GL_FRAMEBUFFER, before);
     bind(UNIT_PIXELS, GL_TEXTURE_2D, r.panel);
     glGenerateMipmap(GL_TEXTURE_2D);
@@ -858,12 +934,16 @@ void render_texture(GLuint texture, const float corners[4][4])
     glUseProgram(r.copy);
     glUniform4fv(at(r.copy, "corners"), 4, corners[0]);
     glBindVertexArray(r.plain_array);
-    render_draw_panel(texture, at(r.copy, "image"), GL_TRIANGLE_STRIP, 4);
+    render_draw_panel(r.copy, texture, GL_TRIANGLE_STRIP, 4);
 }
 
-void render_draw_panel(GLuint texture, GLint sampler, GLenum mode, int count)
+void render_draw_panel(GLuint program, GLuint texture, GLenum mode, int count)
 {
-    glUniform1i(sampler, UNIT_PIXELS);
+    glUniform1i(at(program, "panel"), UNIT_PIXELS);
+    glUniform1i(at(program, "cursor"), UNIT_CURSOR);
+    glUniform4fv(at(program, "cursor_rect"), 1,
+                 texture == r.panel ? r.cursor_rect : (float[]){0, 0, -1, -1});
+    bind(UNIT_CURSOR, GL_TEXTURE_2D, r.cursor);
     bind(UNIT_PIXELS, GL_TEXTURE_2D, texture);
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);

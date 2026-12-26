@@ -93,11 +93,12 @@ static void shot(void *user, const char *path, int eye)
     }
     SDL_GetWindowSizeInPixels(h->window, &width, &height);
     if (eye) {
-        Eye view = stereo_preview(&h->guest.capture, eye, width, height, h->input.debug.scale / 100.f);
+        Eye view = stereo_preview(&h->guest.capture, eye);
         Eye head = view;
         SDL_zeroa(head.position);
         if (h->headset)
             vr_head_pointer(&h->input, &head);
+        stereo_draw(&h->guest.capture, &view, width, height, h->input.debug.scale / 100.f);
         debug_draw(&h->input, width, height, &head, &view);
     } else {
         render_draw(&h->guest.capture, width, height);

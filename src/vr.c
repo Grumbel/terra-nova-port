@@ -546,8 +546,10 @@ void vr_head_pointer(Input *input, const Eye *head)
         return;
     Guest *g = input->guest;
     SDL_LockMutex(g->lock);
-    if (!input->gamepad.aiming)
+    if (!input->gamepad.aiming) {
+        render_cursor(x, y);
         guest_mouse_point(g, x, y);
+    }
     SDL_UnlockMutex(g->lock);
 }
 

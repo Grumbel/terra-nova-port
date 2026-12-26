@@ -369,10 +369,9 @@ static const char fragment[] =
     "in vec3 local, base;\n"
     "in vec2 at;\n"
     "out vec4 result;\n"
-    "uniform sampler2D panel;\n"
     "uniform vec3 origin;\n"
     "void main() {\n"
-    "    if (at.x >= 0.0) { result = texture(panel, at); return; }\n"
+    "    if (at.x >= 0.0) { result = panel_pixel(at); return; }\n"
     "    vec3 n = normalize(cross(dFdx(local), dFdy(local)));\n"
     "    vec3 v = normalize(origin - local * 0.001);\n"
     "    if (dot(n,v) < 0.0) n = -n;\n"
@@ -408,7 +407,7 @@ bool cockpit_prepare(const Frame *frame, float distance, float pixel, float aspe
     if (mesh.tried)
         return mesh.ready;
     mesh.tried = true;
-    mesh.program = gl_program("", vertex, fragment);
+    mesh.program = gl_program(render_panel_source, vertex, fragment);
     if (!mesh.program)
         return false;
     // Count first, then fill one static buffer shared by both eyes.
@@ -453,6 +452,6 @@ void cockpit_draw(const Eye *eye, const float window[4], GLuint panel)
     glBindVertexArray(mesh.array);
     glClear(GL_DEPTH_BUFFER_BIT);
     glEnable(GL_DEPTH_TEST);
-    render_draw_panel(panel, glGetUniformLocation(p, "panel"), GL_TRIANGLES, mesh.count);
+    render_draw_panel(p, panel, GL_TRIANGLES, mesh.count);
     glDisable(GL_DEPTH_TEST);
 }

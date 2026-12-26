@@ -160,13 +160,21 @@ static void arrange(Capture *c)
     st.panel = render_panel(c, st.frame, !zoomed);
 }
 
-void stereo_update(Capture *c, const Eye eyes[2], const Eye *head)
+static void take_frame(Capture *c)
 {
     bool fresh;
-    look(c, eyes, head);
-    st.frame = render_update(c, &fresh);
-    if (fresh || !st.panel)
+    const Frame *frame = render_update(c, &fresh);
+    if (fresh || frame != st.frame || !st.panel) {
+        st.frame = frame;
         arrange(c);
+    }
+    render_cursor(-1, -1);
+}
+
+void stereo_update(Capture *c, const Eye eyes[2], const Eye *head)
+{
+    look(c, eyes, head);
+    take_frame(c);
     if (st.world)
         suit(st.now_position, st.now_front);
 }
@@ -287,7 +295,7 @@ bool stereo_point(const float origin[3], const float direction[3], float *x, flo
     return true;
 }
 
-Eye stereo_preview(Capture *c, int side, int width, int height, float scale)
+Eye stereo_preview(Capture *c, int side)
 {
     float yaw = c->look.yaw * 2 * SDL_PI_F, pitch = c->look.pitch * 2 * SDL_PI_F;
     float x = sinf(yaw), z = cosf(yaw), y = sinf(pitch), h = cosf(pitch);
@@ -297,13 +305,10 @@ Eye stereo_preview(Capture *c, int side, int width, int height, float scale)
                .right = 1.2f,
                .bottom = -0.9f,
                .top = 0.9f};
-    bool fresh;
-    st.frame = render_update(c, &fresh);
-    arrange(c);
+    take_frame(c);
     // No interpolation between scripted frames.
     memcpy(st.now_position, st.position, sizeof st.position);
     memcpy(st.now_front, st.front, sizeof st.front);
-    stereo_draw(c, &eye, width, height, scale);
     return eye;
 }
 
