@@ -168,7 +168,7 @@ static void send_buffer(Guest *g)
 void sound_tick(Guest *g)
 {
     Sound *s = &g->sound;
-    while (s->playing && g->now >= s->due) {
+    while (s->playing && g->clock.now >= s->due) {
         uint8_t *active = g->mem + s->driver + ACTIVE;
         put16(active, !get16(active));
         send_buffer(g);
@@ -301,7 +301,7 @@ bool sound_int(Guest *g, Regs *r)
             s->driver = segment * 16;
             if (!s->playing) {
                 s->playing = true;
-                s->due = g->now;
+                s->due = g->clock.now;
                 put16(d + ACTIVE, 0);
                 send_buffer(g);
             }

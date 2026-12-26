@@ -210,7 +210,7 @@ int main(void)
     input_init(&in, &g, NULL);
     g.video.width = 320;
     g.video.height = 200;
-    g.now = g.drawn = SDL_NS_PER_SECOND;
+    g.clock.now = g.drawn = SDL_NS_PER_SECOND;
     g.mouse = (Mouse){.max_x = 638, .max_y = 199, .x = 320, .y = 75};
 
     // Drift, then a short push on each stick.
@@ -231,7 +231,7 @@ int main(void)
     assert(g.gameport.axes[1] == -1 && g.gameport.axes[0] == 1);
 
     // LT lends the stick to the cursor. Releasing it restores the sight.
-    g.now += 50 * SDL_NS_PER_MS;
+    g.clock.now += 50 * SDL_NS_PER_MS;
     axis(&in, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 30000);
     assert(!g.gameport.axes[0] && g.mouse.x > 320);
     axis(&in, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 0);

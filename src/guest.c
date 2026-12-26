@@ -11,8 +11,6 @@ static const uint32_t pit_hz = 1193182;
 /* 256 bytes take 512 ns, about 140 million instructions per second. */
 enum { SPEED = 512, SLOWEST = 8192, CALL_NS = 1000 };
 
-enum { DRAW_VIEW = 0x6a700 }; // Draws the 3D view of a mission, once per frame
-
 static uint64_t pit_ns(uint32_t count)
 {
     return count * SDL_NS_PER_SECOND / pit_hz;
@@ -62,9 +60,9 @@ void guest_stop(Guest *g, int result)
 
 static void schedule(Guest *g)
 {
-    g->next_event = SDL_min(g->next_frame, g->pit.due);
+    g->clock.due = SDL_min(g->next_frame, g->pit.due);
     if (g->sound.playing)
-        g->next_event = SDL_min(g->next_event, g->sound.due);
+        g->clock.due = SDL_min(g->clock.due, g->sound.due);
 }
 
 static bool bios_int(Guest *g, unsigned num, Regs *r)
@@ -158,7 +156,7 @@ static void interrupt(uc_engine *cpu, uint32_t num, void *user)
     es = r.es;
     ds = r.ds;
     // Loops around calls measure the speed of the machine.
-    g->now += CALL_NS;
+    g->clock.now += CALL_NS;
     bool leave = num == 0xff && eip - EXCEPTION_RETURN <= 2;
     if (leave || (num < 32 && g->exceptions[num].offset)) {
         if (g->trace && !leave && num) // The game counts on failing divisions.
@@ -193,7 +191,7 @@ static void interrupt(uc_engine *cpu, uint32_t num, void *user)
 static uint8_t pit_read(Guest *g, Pit *p)
 {
     if (!p->high_read && !p->latched) {
-        uint64_t ticks = (g->now - p->start) * pit_hz / SDL_NS_PER_SECOND;
+        uint64_t ticks = (g->clock.now - p->start) * pit_hz / SDL_NS_PER_SECOND;
         p->latch = p->count - ticks % p->count;
     }
     p->high_read = !p->high_read;
@@ -212,10 +210,10 @@ static void pit_write(Guest *g, Pit *p, uint8_t v)
     }
     p->count = p->low | v << 8;
     p->count = p->count ? p->count : 65536;
-    p->start = g->now;
+    p->start = g->clock.now;
     if (p != &g->pit)
         return;
-    p->due = g->now + pit_ns(p->count);
+    p->due = g->clock.now + pit_ns(p->count);
     schedule(g);
 }
 
@@ -241,10 +239,10 @@ static uint8_t gameport_read(Guest *g)
     enum { ACCESS_NS = 1000, SHORTEST_NS = 24200, RANGE_NS = 1100000 };
     Gameport *p = &g->gameport;
     uint8_t value = 0xf0; // No buttons
-    g->now += ACCESS_NS;
+    g->clock.now += ACCESS_NS;
     SDL_LockMutex(g->lock);
     for (int i = 0; i < 4; i++)
-        if (g->now - p->start < SHORTEST_NS + (uint64_t)((p->axes[i] + 1) / 2 * RANGE_NS))
+        if (g->clock.now - p->start < SHORTEST_NS + (uint64_t)((p->axes[i] + 1) / 2 * RANGE_NS))
             value |= 1 << i;
     SDL_UnlockMutex(g->lock);
     return value;
@@ -261,11 +259,11 @@ void guest_joystick(Guest *g, float x, float y)
 /* A program that polls this port waits for an edge. */
 static uint8_t video_status(Guest *g)
 {
-    uint64_t phase = (g->now + frame_ns - g->next_frame) % frame_ns;
+    uint64_t phase = (g->clock.now + frame_ns - g->next_frame) % frame_ns;
     bool retrace = phase < retrace_ns;
     if (++g->status_reads > 8) {
-        uint64_t edge = g->now + (retrace ? retrace_ns : frame_ns) - phase;
-        g->now = g->next_event > g->now ? SDL_min(edge, g->next_event) : edge;
+        uint64_t edge = g->clock.now + (retrace ? retrace_ns : frame_ns) - phase;
+        g->clock.now = g->clock.due > g->clock.now ? SDL_min(edge, g->clock.due) : edge;
         g->status_reads = 0;
     }
     return retrace ? 9 : 0;
@@ -327,7 +325,7 @@ static void out_byte(Guest *g, uint32_t port, uint8_t v)
         pit_control(g, v);
         break;
     case 0x201:
-        g->gameport.start = g->now;
+        g->gameport.start = g->clock.now;
         break;
     default:
         if (port >= 0x3c0 && port < 0x3e0)
@@ -349,16 +347,16 @@ static void pace(Guest *g)
 {
     if (g->virtual_clock)
         return;
-    uint64_t wall = SDL_GetTicksNS(), due = g->wall_start + (g->now - g->guest_start);
+    uint64_t wall = SDL_GetTicksNS(), due = g->wall_start + (g->clock.now - g->guest_start);
     if (wall > due + 2 * frame_ns)
-        g->speed = SDL_min(g->speed + g->speed / 4, SLOWEST);
+        g->clock.scale = SDL_min(g->clock.scale + g->clock.scale / 4, SLOWEST);
     else
-        g->speed = SDL_max(g->speed - g->speed / 8, SPEED);
+        g->clock.scale = SDL_max(g->clock.scale - g->clock.scale / 8, SPEED);
     if (due > wall)
         SDL_DelayPrecise(due - wall);
     else if (wall - due > 50 * SDL_NS_PER_MS) {
         g->wall_start = wall;
-        g->guest_start = g->now;
+        g->guest_start = g->clock.now;
     }
 }
 
@@ -378,14 +376,14 @@ static void frame(Guest *g)
 /* Handle what is due and pick an interrupt to deliver. */
 static void events(Guest *g)
 {
-    if (g->now >= g->pit.due) {
+    if (g->clock.now >= g->pit.due) {
         g->irqs |= 1;
         g->pit.due += pit_ns(g->pit.count);
-        if (g->pit.due < g->now)
-            g->pit.due = g->now + pit_ns(g->pit.count);
+        if (g->pit.due < g->clock.now)
+            g->pit.due = g->clock.now + pit_ns(g->pit.count);
     }
     sound_tick(g);
-    if (g->now >= g->next_frame)
+    if (g->clock.now >= g->next_frame)
         frame(g);
     if (g->key_read != g->key_write)
         g->irqs |= 2;
@@ -398,7 +396,7 @@ static void events(Guest *g)
     uint32_t flags;
     uc_reg_read(g->cpu, UC_X86_REG_EFLAGS, &flags);
     if (!(flags & INTERRUPTS)) {
-        g->next_event = SDL_min(g->next_event, g->now + 1000);
+        g->clock.due = SDL_min(g->clock.due, g->clock.now + 1000);
         return;
     }
     unsigned irq = 0;
@@ -417,7 +415,7 @@ static void events(Guest *g)
 /* The menus have 640 pixels per line and draw some views too. */
 bool guest_in_mission(const Guest *g)
 {
-    return g->video.width == 320 && g->drawn && g->now - g->drawn < 400 * SDL_NS_PER_MS;
+    return g->video.width == 320 && g->drawn && g->clock.now - g->drawn < 400 * SDL_NS_PER_MS;
 }
 
 bool guest_paused(const Guest *g)
@@ -428,11 +426,7 @@ bool guest_paused(const Guest *g)
 static void block(uc_engine *cpu, uint64_t pc, uint32_t size, void *user)
 {
     Guest *g = user;
-    g->now += size * g->speed / 256;
-    if (pc == IMAGE_DELTA + DRAW_VIEW)
-        g->drawn = g->now;
-    if (g->now < g->next_event)
-        return;
+    (void)size;
     events(g);
     if (g->vector >= 0) {
         g->resume = pc; // The guest has yet to run this block.
@@ -568,6 +562,7 @@ static uc_err open_cpu(Guest *g, const Program *p, uint16_t psp)
         (e = uc_hook_add(g->cpu, &hook, UC_HOOK_BLOCK, block, g, 1, 0)) ||
         (e = capture_hook(g)))
         return e;
+    uc_x86_block_clock(g->cpu, &g->clock);
     find_operands(g);
     const uc_x86_mmr gdt = {.base = GDT, .limit = SELECTORS * 8 - 1};
     if ((e = uc_reg_write(g->cpu, UC_X86_REG_GDTR, &gdt)))
@@ -658,7 +653,7 @@ int guest_run(Guest *g, const char *path, const char *arguments)
     make_stubs(g);
     uint16_t psp = make_psp(g, path, arguments);
     g->dos.dta = DOS_START * 16 + 0x80;
-    g->pit = (Pit){.count = 65536, .start = g->now, .due = g->now + pit_ns(65536)};
+    g->pit = (Pit){.count = 65536, .start = g->clock.now, .due = g->clock.now + pit_ns(65536)};
     schedule(g);
     uc_err e = open_cpu(g, &p, psp);
     g->resume = p.eip;
@@ -714,7 +709,7 @@ bool guest_init(Guest *g)
     g->dos.cd = &g->cd;
     g->dos.drive = 2;
     strcpy(g->dos.cwd[0], "TNOVA");
-    g->speed = SPEED;
+    g->clock.scale = SPEED;
     g->vector = -1;
     g->next_frame = frame_ns;
     g->wall_start = SDL_GetTicksNS();

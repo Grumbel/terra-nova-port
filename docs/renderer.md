@@ -114,6 +114,7 @@ three small cameras (B) work alike with colors FD to FB.
 
 | Address | What is recorded |
 | --- | --- |
+| `6a700` | Time of the last mission view, for gamepad controls |
 | `6a2d8`, `6a804` | Start and end of a view: camera, tables, ground, clouds |
 | `74658` | Reflection rows, offsets and tint tables |
 | `aaaa0` | The frame is on the screen |
@@ -236,7 +237,8 @@ with the same frames in the game.
 - Craters, which the game puts over tiles with bit 6 set (`78128`), are missing.
 - Trees in infrared are darker than in the game.
 - Particles and flakes lie on whole pixels of the game.
-- The game still draws its own view, which takes most of the time.
+- The game still draws its own view for targeting, reflections, spray
+  visibility and switching to the original picture.
 - With a headset, an object under the cursor is not found while the head looks
   elsewhere, and quick turns show objects at the edge a moment late.
 - On Coastline the wide view can crash in the game's terrain code at

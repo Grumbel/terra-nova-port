@@ -30,7 +30,7 @@ static void frame(Guest *g, void *user)
 {
     Host *h = user;
     Script *s = &h->script;
-    script_run(s, g, &h->input, g->now + h->menu_time);
+    script_run(s, g, &h->input, g->clock.now + h->menu_time);
     // Keep host input and scripted screenshots running while guest time stands still.
     while (SDL_GetAtomicInt(&h->input.menu.paused) && !g->done && !SDL_GetAtomicInt(&g->quit)) {
         if (g->virtual_clock) {
@@ -39,7 +39,7 @@ static void frame(Guest *g, void *user)
                 guest_stop(g, 1);
                 return;
             }
-            h->menu_time = s->lines[s->next].ms * SDL_NS_PER_MS - g->now;
+            h->menu_time = s->lines[s->next].ms * SDL_NS_PER_MS - g->clock.now;
         } else {
             uint64_t start = SDL_GetTicksNS();
             SDL_Delay(10);
@@ -47,7 +47,7 @@ static void frame(Guest *g, void *user)
             h->menu_time += elapsed;
             g->wall_start += elapsed;
         }
-        script_run(s, g, &h->input, g->now + h->menu_time);
+        script_run(s, g, &h->input, g->clock.now + h->menu_time);
     }
     gamepad_update(&h->input.gamepad);
 }

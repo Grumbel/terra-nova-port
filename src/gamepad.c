@@ -216,8 +216,8 @@ void gamepad_update(Gamepad *p)
     Guest *g = p->guest;
     float lx, ly, rx, ry;
     SDL_LockMutex(g->lock);
-    float seconds = SDL_min((float)(g->now - p->updated) / SDL_NS_PER_SECOND, .1f);
-    p->updated = g->now;
+    float seconds = SDL_min((float)(g->clock.now - p->updated) / SDL_NS_PER_SECOND, .1f);
+    p->updated = g->clock.now;
     bool now = guest_in_mission(g);
     if (!now && !guest_paused(g))
         p->parked = false;

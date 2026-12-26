@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com>
+# Run 40 seconds with enhanced capture and ten seconds of walking.
+2000 key 1
+6000 key 1
+9000 key 1
+11000 key 1
+14000 move -640 -480
+14500 move 460 375
+15600 click 0
+18000 move -140 82
+18500 click 0
+24000 move 0 -15
+24500 click 0
+26100 view 1
+28000 axis 1 -32768
+38000 axis 1 0
+40000 quit

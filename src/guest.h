@@ -87,14 +87,14 @@ typedef struct Guest {
     Sound sound;
     bool trace;
     uint8_t *operands; // Width at each patched operand, high bit set by Unicorn
-    uint32_t speed; // Nanoseconds per 256 bytes of code
     bool virtual_clock;
     uint64_t wall_start, guest_start;
 
     /* The guest has its own clock in nanoseconds. It advances with the code
        that runs. Once per frame it waits for the wall clock, unless the run
        is virtual. */
-    uint64_t now, next_event, next_frame;
+    uc_block_clock clock; // Nanoseconds, scale in ns per 256 bytes of code
+    uint64_t next_frame;
     uint32_t resume;
     unsigned status_reads;
     uint8_t scan, masks[2];

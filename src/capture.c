@@ -4,6 +4,7 @@
 
 /* Functions of the game, as linked. docs/renderer.md describes them. */
 enum {
+    DRAW_VIEW = 0x6a700, // Once per mission frame, including the original view
     DRAW_CAMERA = 0x6adb4, // With a camera in eax and a lens in edx
     CAMERA_START = 0x6adbd,
     CAMERA_DRAWN = 0x6ae6b,
@@ -1090,6 +1091,10 @@ static void probe(uc_engine *cpu, uint64_t pc, uint32_t size, void *user)
     Capture *c = &g->capture;
     (void)size;
     uint32_t at = pc - IMAGE_DELTA;
+    if (at == DRAW_VIEW) {
+        g->drawn = g->clock.now;
+        return;
+    }
     if (at == DRAW_CAMERA)
         turn_camera(g);
     if (at == CAMERA_DRAWN && c->head.state == HEAD_CAMERA)
@@ -1102,7 +1107,7 @@ static void probe(uc_engine *cpu, uint64_t pc, uint32_t size, void *user)
         begin(g);
     }
     if (at == FRAME_SHOWN && any_drawn(c) && video_copy(&g->video, &c->work->picture)) {
-        c->published = g->now;
+        c->published = g->clock.now;
         publish(g);
     }
     if (!c->recording)
@@ -1217,7 +1222,8 @@ static void probe(uc_engine *cpu, uint64_t pc, uint32_t size, void *user)
 
 uc_err capture_hook(Guest *g)
 {
-    static const uint32_t places[] = {DRAW_CAMERA,
+    static const uint32_t places[] = {DRAW_VIEW,
+                                      DRAW_CAMERA,
                                       CAMERA_DRAWN,
                                       DRAW_SCENE,
                                       REFLECT_WATER,
@@ -1265,7 +1271,7 @@ void capture_retrace(Guest *g)
     Capture *c = &g->capture;
     // A frame with a view may be half done now.
     if (c->recording || any_drawn(c) ||
-        (c->published && g->now - c->published < 100 * SDL_NS_PER_MS))
+        (c->published && g->clock.now - c->published < 100 * SDL_NS_PER_MS))
         return;
     if (video_copy(&g->video, &c->work->picture))
         publish(g);

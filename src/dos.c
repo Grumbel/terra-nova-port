@@ -530,7 +530,7 @@ bool dos_int(Guest *g, Regs *r)
         r->eax = (r->eax & ~255u) | 6;
         break;
     case 0x2c: {
-        uint64_t cs = g->now / 10000000;
+        uint64_t cs = g->clock.now / 10000000;
         set_low(&r->ecx, (cs / 360000 % 24) << 8 | cs / 6000 % 60);
         set_low(&r->edx, (cs / 100 % 60) << 8 | cs % 100);
         break;

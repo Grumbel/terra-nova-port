@@ -40,6 +40,7 @@
               ./nix/unicorn-x86-interrupt.patch
               ./nix/unicorn-fast-writes.patch
               ./nix/unicorn-patched-operands.patch
+              ./nix/unicorn-block-clock.patch
             ];
             # Unicorn’s memory test opens an ARM64 engine.
             cmakeFlags = old.cmakeFlags ++ [ "-DUNICORN_ARCH=x86;aarch64" ];

@@ -24,6 +24,12 @@ In memory they are `IMAGE_DELTA` higher.
 The guest has its own clock, which advances with the size of the code it runs.
 Once per frame it waits for the wall clock. With `--headless` it never waits.
 
+`nix/unicorn-block-clock.patch` puts the clock update in each translated
+block. On entry, add `(bytes * scale) >> 8` nanoseconds, rounding down per
+block. Only call `block()` when a timer, sound buffer or video frame is due.
+The host can change the scale and deadline without translating code again.
+An interrupt still stops the block before its first instruction.
+
 The port menu stops the guest at a frame boundary. Only the host and the
 script clock advance until the closing button comes up. This lets a replay
 navigate the menu and take pictures without advancing the simulation.
@@ -43,6 +49,14 @@ navigate the menu and take pictures without advancing the simulation.
   Repeated stores of identical bytes also keep their translations.
 - A hook for memory writes makes every write slow, so there is none.
 
+To time emulation and scene capture, set `TERRANOVA_DATA` to the game
+directory and run the following after `nix build`. The replay includes
+startup and ten seconds of walking in a mission. It runs for 40 seconds
+of guest time and skips OpenGL presentation and audio output.
+
+    work=$(mktemp -d)
+    time result/bin/terranova --headless --config-dir "$work" --saves "$work" --script tests/walk.txt
+
 ## Exceptions
 
 The renderer divides without a check. At an overflow the function set with
@@ -61,9 +75,9 @@ of heading and 23% gave a small turn. Walking started between 35% and
 centre of the physical stick. Without this, squaring the turn input
 left over half the stick travel with almost no effect.
 
-`27f04` runs once per frame of a mission, and in some menus. Missions have 320
-pixels per line and menus 640. Together this tells whether the player controls
-the suit, which selects the functions of the gamepad.
+`capture.c` records the time at `6a700` even in the original view. A recent
+view with 320 pixels per line tells the gamepad that the player controls
+the suit. Menus have 640 pixels per line.
 
 ## Settings
 

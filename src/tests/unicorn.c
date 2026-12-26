@@ -39,8 +39,44 @@ static void check_operands(void)
     uc_close(cpu);
 }
 
+static void tick(uc_engine *cpu, uint64_t pc, uint32_t size, void *user)
+{
+    uc_block_clock *clock = user;
+    assert(pc == 0x1000 && size == 3);
+    if (clock->scale == 512) {
+        assert(clock->now == 12);
+        clock->scale = 384;
+        clock->due = 21;
+    } else {
+        // Three more iterations, each rounded down to four ticks.
+        assert(clock->now == 24);
+        uc_emu_stop(cpu);
+    }
+}
+
+static void check_clock(void)
+{
+    // inc eax, jmp back to the increment
+    static const uint8_t loop[] = {0x40, 0xeb, 0xfd};
+    uc_block_clock clock = {.due = 12, .scale = 512};
+    uc_engine *cpu;
+    uc_hook hook;
+    uint32_t eax = 0;
+    assert(uc_open(UC_ARCH_X86, UC_MODE_32, &cpu) == UC_ERR_OK);
+    assert(uc_mem_map(cpu, 0x1000, 4096, UC_PROT_ALL) == UC_ERR_OK);
+    assert(uc_mem_write(cpu, 0x1000, loop, sizeof loop) == UC_ERR_OK);
+    assert(uc_hook_add(cpu, &hook, UC_HOOK_BLOCK, tick, &clock, 1, 0) == UC_ERR_OK);
+    uc_x86_block_clock(cpu, &clock);
+    assert(uc_emu_start(cpu, 0x1000, 0xffffffff, 1000000, 0) == UC_ERR_OK);
+    assert(clock.now == 24);
+    assert(uc_reg_read(cpu, UC_X86_REG_EAX, &eax) == UC_ERR_OK);
+    assert(eax == 4); // The hook stopped the fifth block before it ran.
+    uc_close(cpu);
+}
+
 int main(void)
 {
     check_operands();
+    check_clock();
     return 0;
 }
