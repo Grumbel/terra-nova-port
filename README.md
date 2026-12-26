@@ -63,8 +63,14 @@ status. Press B on the keyboard to put the three camera feeds on those
 displays. G switches to the game's full view. Menus and the large map appear
 on a screen. The window shows the left eye.
 
-The right controller points at the cockpit and moves the cursor. The rest is as
-on a gamepad:
+By default the cursor follows the centre of your headset view. Look at a
+target through the sight, at a cockpit display or at the menu screen. Use
+the right trigger to fire or click. Looking outside these areas leaves the
+cursor at the last hit. Turn the suit with the right stick to bring a target
+into the sight. **F7** lets you switch to the right controller or manual
+aim with the mouse or gamepad.
+
+The controllers use these gamepad actions.
 
 | Controller | Gamepad |
 | --- | --- |
@@ -77,6 +83,26 @@ on a gamepad:
 
 Keyboard, mouse and gamepad work, too. Vive and Windows Mixed Reality
 controllers have fewer buttons and lack some functions.
+
+## Debug menu
+
+Press **F7** or **LT + Start** on a gamepad. In VR, hold the left trigger
+and click the right stick. Keep the trigger held to use the stick as a
+D-pad. The menu appears in both eyes and in the window.
+
+- Use the arrows or D-pad to select a row with up/down and adjust it with
+  left/right. Enter or A activates a row, including **Reset defaults**.
+  Escape or B closes the menu.
+- **VR pointer** selects Head, Right hand or Manual. Holding LT on a
+  gamepad temporarily gives the right stick control of the sight.
+- **World size** starts at 100% (6 metres per terrain cell). Increase it to
+  make the world feel larger. The helmet and menu stay the same size.
+- Adjust turn speed, vertical look (normal, inverted or off), stick dead
+  zone and cursor speed. Cursor speed is in screen widths per second,
+  with 100% covering one width.
+
+Changes apply immediately and last until exit. The mission keeps running.
+Pause it with P or Start before opening the menu if needed.
 
 ## Limits
 

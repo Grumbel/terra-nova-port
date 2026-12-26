@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com>
-"""Check stereo separation and the live instruments on Coastline without a headset."""
+"""Check stereo, head pointing and the debug menu on Coastline without a headset."""
 import argparse
 import pathlib
 import subprocess
@@ -34,7 +34,23 @@ script = """2000 key 1
 30100 look 0 -18
 30900 left {work}/ground-left.png
 30900 right {work}/ground-right.png
-31000 quit
+31000 key 0x30
+31100 look 18 5
+31700 left {work}/turn.png
+32300 left {work}/aim.png
+32400 look 0 -29
+33000 left {work}/down.png
+33600 left {work}/map.png
+33700 pad 15
+33900 pad 12
+{increase}
+36100 left {work}/menu-left.png
+36100 right {work}/menu-right.png
+36200 pad 1
+36400 look 0 -18
+37000 left {work}/large-left.png
+37000 right {work}/large-right.png
+37100 quit
 """
 
 
@@ -71,7 +87,26 @@ def check(work):
     for center in (404, 656, 906):
         if change[470:530, center-50:center+50].mean() < 30:
             raise SystemExit(f"Camera missing at x={center}")
-    print("ok: terrain, distant sight, stereo instruments and three live cameras")
+
+    # The first eye capture at each pose sets the mouse. Allow a game
+    # frame for the sight (green) or map cursor (red) to follow.
+    def cursor(name, channel, center, radius):
+        patch = read(name)[450:510, center-30:center+30]
+        y, x = np.where(patch[:, :, channel] > patch[:, :, 1-channel] + 60)
+        if len(x) < 10 or abs(x.mean() - 30) > radius or abs(y.mean() - 30) > radius:
+            raise SystemExit(f"Head pointer missed the {name} view")
+
+    cursor("aim", 1, 642, 6)
+    cursor("map", 0, 656, 6)
+
+    # Share opens the menu. Down and right raise world size. The menu
+    # itself is at 1.5 m, even when looking down.
+    separation(read("menu-left"), read("menu-right"), "debug menu",
+               440, 350, 390, 230, 21, 24)
+    # Doubling the scale halves the disparity on the same piece of ground.
+    separation(read("large-left"), read("large-right"), "scaled terrain",
+               260, 425, 145, 25, 2, 4)
+    print("ok: terrain, sight, instruments, live cameras, head pointer and debug menu")
 
 
 def main():
@@ -81,8 +116,9 @@ def main():
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as work:
         path = pathlib.Path(work) / "cockpit.txt"
-        path.write_text(script.format(work=work))
-        subprocess.run([args.program, "--headless", "--saves", work, "--script", path,
+        increase = "\n".join(f"{34100+i*200} pad 14" for i in range(10))
+        path.write_text(script.format(work=work, increase=increase))
+        subprocess.run([args.program, "--headless", "--vr", "--saves", work, "--script", path,
                         args.game], check=True, timeout=180)
         check(path.parent)
 

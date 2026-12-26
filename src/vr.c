@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
 #include "vr.h"
-#include "stereo.h"
+#include "debug.h"
 #include <epoxy/egl.h>
 #include <epoxy/glx.h>
 #define XR_USE_GRAPHICS_API_OPENGL
@@ -36,7 +36,7 @@ typedef struct {
 
 static struct {
     Guest *guest;
-    Gamepad *pad;
+    Input *input;
     SDL_Window *window;
     SDL_GLContext context;
     void *native; // The same context behind SDL
@@ -49,7 +49,6 @@ static struct {
     XrPath hands[HANDS];
     XrEnvironmentBlendMode blend;
     Surface surfaces[2];
-    XrTime time;
     bool active, running, focused, drawn, egl;
     bool buttons[SDL_GAMEPAD_BUTTON_COUNT];
     int16_t axes[SDL_GAMEPAD_AXIS_COUNT];
@@ -413,10 +412,10 @@ static bool open_room(void)
     return check(xrCreateReferenceSpace(vr.session, &info, &vr.room), "No room");
 }
 
-bool vr_open(Guest *guest, Gamepad *pad)
+bool vr_open(Input *input)
 {
-    vr.guest = guest;
-    vr.pad = pad;
+    vr.guest = input->guest;
+    vr.input = input;
     vr.point[0] = vr.point[1] = -1;
     vr.window = SDL_GL_GetCurrentWindow();
     vr.context = SDL_GL_GetCurrentContext();
@@ -450,7 +449,7 @@ static void press(int button, bool down)
     SDL_Event e = {
         .gbutton = {.type = down ? SDL_EVENT_GAMEPAD_BUTTON_DOWN : SDL_EVENT_GAMEPAD_BUTTON_UP,
                     .button = button}};
-    gamepad_event(vr.pad, &e);
+    input_event(vr.input, &e);
 }
 
 static void move(int axis, float value)
@@ -460,7 +459,7 @@ static void move(int axis, float value)
         return;
     vr.axes[axis] = v;
     SDL_Event e = {.gaxis = {.type = SDL_EVENT_GAMEPAD_AXIS_MOTION, .axis = axis, .value = v}};
-    gamepad_event(vr.pad, &e);
+    input_event(vr.input, &e);
 }
 
 static void release(void)
@@ -473,7 +472,7 @@ static void release(void)
 
 void vr_close(void)
 {
-    if (vr.pad && vr.guest) {
+    if (vr.input) {
         release();
         capture_look(&vr.guest->capture, (Look){0});
     }
@@ -533,21 +532,38 @@ static void axes_of(XrQuaternionf q, float axes[3][3])
     memcpy(axes, m, sizeof m);
 }
 
-/* The right hand points at the picture. A controller at rest leaves the cursor
-   to the mouse. */
-static void point(void)
+static bool hit(const Eye *pose, float *x, float *y)
+{
+    const float *back = pose->axes[2];
+    const float direction[3] = {-back[0], -back[1], -back[2]};
+    return stereo_point(pose->position, direction, x, y);
+}
+
+void vr_head_pointer(Input *input, const Eye *head)
+{
+    float x, y;
+    if (input->debug.open || input->debug.pointer != POINTER_HEAD || !hit(head, &x, &y))
+        return;
+    Guest *g = input->guest;
+    SDL_LockMutex(g->lock);
+    if (!input->gamepad.aiming)
+        guest_mouse_point(g, x, y);
+    SDL_UnlockMutex(g->lock);
+}
+
+/* A controller at rest leaves the cursor to the mouse. */
+static void hand_pointer(XrTime time)
 {
     XrSpaceLocation at = {.type = XR_TYPE_SPACE_LOCATION};
     const XrSpaceLocationFlags needed =
         XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
-    if (!vr.time || XR_FAILED(xrLocateSpace(vr.aim[RIGHT], vr.room, vr.time, &at)) ||
+    if (XR_FAILED(xrLocateSpace(vr.aim[RIGHT], vr.room, time, &at)) ||
         (at.locationFlags & needed) != needed)
         return;
-    float axes[3][3], x, y;
-    axes_of(at.pose.orientation, axes);
-    const float origin[3] = {at.pose.position.x, at.pose.position.y, at.pose.position.z};
-    const float direction[3] = {-axes[2][0], -axes[2][1], -axes[2][2]};
-    if (!stereo_point(origin, direction, &x, &y) ||
+    Eye hand = {.position = {at.pose.position.x, at.pose.position.y, at.pose.position.z}};
+    axes_of(at.pose.orientation, hand.axes);
+    float x, y;
+    if (!hit(&hand, &x, &y) ||
         (SDL_fabsf(x - vr.point[0]) < 0.001f && SDL_fabsf(y - vr.point[1]) < 0.0015f))
         return;
     vr.point[0] = x;
@@ -557,7 +573,7 @@ static void point(void)
 
 /* The controllers act like a gamepad. The left trigger turns the right stick
    into the directional pad and the menu button into the back button. */
-static void read_controllers(void)
+static void read_controllers(XrTime time)
 {
     XrActiveActionSet set = {.actionSet = vr.set};
     XrActionsSyncInfo info = {
@@ -566,7 +582,10 @@ static void read_controllers(void)
         release();
         return;
     }
-    point();
+    if (!vr.input->debug.open && vr.input->debug.pointer == POINTER_HAND)
+        hand_pointer(time);
+    else
+        vr.point[0] = vr.point[1] = -1;
     XrVector2f left = pushed(LEFT), right = pushed(RIGHT);
     float pull = pulled(TRIGGER, LEFT);
     vr.pulled = pull > (vr.pulled ? 0.3f : 0.5f);
@@ -585,7 +604,11 @@ static void read_controllers(void)
     press(SDL_GAMEPAD_BUTTON_WEST, clicked(PRIMARY, LEFT));
     press(SDL_GAMEPAD_BUTTON_NORTH, clicked(SECONDARY, LEFT));
     press(SDL_GAMEPAD_BUTTON_LEFT_STICK, clicked(STICK_CLICK, LEFT));
-    press(SDL_GAMEPAD_BUTTON_RIGHT_STICK, clicked(STICK_CLICK, RIGHT));
+    bool stick = clicked(STICK_CLICK, RIGHT);
+    bool debug = vr.buttons[SDL_GAMEPAD_BUTTON_MISC1];
+    bool center = vr.buttons[SDL_GAMEPAD_BUTTON_RIGHT_STICK];
+    press(SDL_GAMEPAD_BUTTON_MISC1, stick && !center && (debug || vr.pulled));
+    press(SDL_GAMEPAD_BUTTON_RIGHT_STICK, stick && !debug && (center || !vr.pulled));
     // Once down, it stays the same button until it is up.
     bool menu = clicked(MENU, LEFT), other = clicked(MENU, RIGHT);
     bool back = vr.buttons[SDL_GAMEPAD_BUTTON_BACK], start = vr.buttons[SDL_GAMEPAD_BUTTON_START];
@@ -634,7 +657,7 @@ static void copy(GLuint from, GLuint to, const Surface *s)
                       GL_NEAREST);
 }
 
-static bool draw_eye(const Surface *s, const Eye *eye)
+static bool draw_eye(const Surface *s, const Eye *head, const Eye *eye)
 {
     XrSwapchainImageAcquireInfo acquire = {.type = XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
     XrSwapchainImageWaitInfo wait = {.type = XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO,
@@ -645,7 +668,8 @@ static bool draw_eye(const Surface *s, const Eye *eye)
         !check(xrWaitSwapchainImage(s->swapchain, &wait), "No picture"))
         return false;
     glBindFramebuffer(GL_FRAMEBUFFER, s->samples);
-    stereo_draw(&vr.guest->capture, eye, s->width, s->height);
+    stereo_draw(&vr.guest->capture, eye, s->width, s->height, vr.input->debug.scale / 100.f);
+    debug_draw(vr.input, s->width, s->height, head, eye);
     copy(s->samples, s->joined, s);
     glBindFramebuffer(GL_FRAMEBUFFER, s->target);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s->images[number],
@@ -664,7 +688,7 @@ static bool draw_eyes(XrTime time, XrCompositionLayerProjectionView layers[2])
     XrView views[2] = {{.type = XR_TYPE_VIEW}, {.type = XR_TYPE_VIEW}};
     uint32_t count = 0;
     if (!check(xrLocateViews(vr.session, &info, &state, 2, &count, views), "Where is the head?") ||
-        !(state.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT))
+        count != 2 || !(state.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT))
         return false;
     Eye eyes[2];
     for (int i = 0; i < 2; i++) {
@@ -679,10 +703,15 @@ static bool draw_eyes(XrTime time, XrCompositionLayerProjectionView layers[2])
                         .top = SDL_tanf(views[i].fov.angleUp)};
         axes_of(views[i].pose.orientation, eyes[i].axes);
     }
-    stereo_update(&vr.guest->capture, eyes);
+    Eye head = stereo_head(eyes);
+    stereo_update(&vr.guest->capture, eyes, &head);
+    // Use this frame's geometry and predicted pose before delivering clicks.
+    if (vr.focused)
+        vr_head_pointer(vr.input, &head);
+    read_controllers(time);
     for (int i = 0; i < 2; i++) {
         const Surface *s = &vr.surfaces[i];
-        if (!draw_eye(s, &eyes[i]))
+        if (!draw_eye(s, &head, &eyes[i]))
             return false;
         layers[i] = (XrCompositionLayerProjectionView){
             .type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW,
@@ -708,7 +737,6 @@ bool vr_frame(void)
         release();
         return false;
     }
-    read_controllers();
     XrFrameWaitInfo wait = {.type = XR_TYPE_FRAME_WAIT_INFO};
     XrFrameState state = {.type = XR_TYPE_FRAME_STATE};
     XrFrameBeginInfo begin = {.type = XR_TYPE_FRAME_BEGIN_INFO};
@@ -718,18 +746,19 @@ bool vr_frame(void)
         return false;
     }
     keep_context();
-    vr.time = state.predictedDisplayTime;
     XrCompositionLayerProjectionView views[2];
     XrCompositionLayerProjection layer = {.type = XR_TYPE_COMPOSITION_LAYER_PROJECTION,
                                           .space = vr.room,
                                           .viewCount = 2,
                                           .views = views};
     const XrCompositionLayerBaseHeader *layers[] = {(const XrCompositionLayerBaseHeader *)&layer};
-    vr.drawn = state.shouldRender && draw_eyes(vr.time, views);
+    vr.drawn = state.shouldRender && draw_eyes(state.predictedDisplayTime, views);
+    if (!vr.drawn)
+        release();
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     clear_errors();
     XrFrameEndInfo end = {.type = XR_TYPE_FRAME_END_INFO,
-                          .displayTime = vr.time,
+                          .displayTime = state.predictedDisplayTime,
                           .environmentBlendMode = vr.blend,
                           .layerCount = vr.drawn ? 1 : 0,
                           .layers = layers};

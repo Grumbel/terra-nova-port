@@ -1,6 +1,13 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
 #include "input.h"
 #include "keyboard.h"
+#include "debug.h"
+
+void input_init(Input *in, Guest *guest)
+{
+    *in = (Input){.guest = guest, .gamepad.guest = guest};
+    debug_defaults(in);
+}
 
 /* The mouse stays in the window from the first click until Ctrl+F10. */
 static void grab(Input *in, bool on)
@@ -36,6 +43,8 @@ void input_release(Input *in)
 
 void input_event(Input *in, const SDL_Event *e)
 {
+    if (debug_event(in, e))
+        return;
     static const int8_t buttons[] = {-1, 0, 2, 1};
     switch (e->type) {
     case SDL_EVENT_KEY_DOWN:

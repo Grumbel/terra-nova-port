@@ -183,7 +183,11 @@ metre from the eyes so that both eyes can focus on the text.
 
 - The game still draws the instruments and the extra views. The faces of the
   helmet sample regions of the finished panel texture. Panel positions and
-  angles also give the intersections for the right controller.
+  angles also give the intersections for the head and right controller.
+  The head ray starts midway between the predicted eye positions and
+  follows their average forward direction. The same pose centres the
+  debug menu 1.5 m ahead. The world size setting scales the metres per
+  cell, leaving the headset poses and projection angles intact.
 - The sight stays 10 m away at the angular size of the original view. The
   opening follows the inside of the painted visors, leaving the rim and the
   weapon indicator off the sight. Zoom draws a magnified view there.
@@ -194,8 +198,10 @@ metre from the eyes so that both eyes can focus on the text.
 With `--headless`, `look YAW PITCH` records for a head looking right and up by
 those angles in degrees. Allow a frame for the game to collect the scene.
 `left FILE` and `right FILE` save the eyes with 64 mm separation. `shot FILE`
-still saves the desktop view. Run `python3 tests/cockpit.py PROGRAM GAME-DIRECTORY`
-in the development shell to check stereo separation and the camera displays.
+still saves the desktop view. Adding `--vr` to a headless run points the
+mouse on each eye capture. Allow another game frame to see it move.
+Run `python3 tests/cockpit.py PROGRAM GAME-DIRECTORY`
+in the development shell to check separation, cameras, aim and the menu.
 
 ## Checked
 

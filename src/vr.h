@@ -1,10 +1,13 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
 #pragma once
-#include "gamepad.h"
+#include "input.h"
+#include "stereo.h"
 
 /* A headset through OpenXR, with the current OpenGL context. Prints what is
    wrong if there is none. */
-bool vr_open(Guest *guest, Gamepad *pad);
+bool vr_open(Input *input);
+/* Also used by headless previews. */
+void vr_head_pointer(Input *input, const Eye *head);
 void vr_close(void);
 /* Whether it is still there. The runtime may end it. */
 bool vr_active(void);

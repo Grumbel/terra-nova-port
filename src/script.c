@@ -54,7 +54,16 @@ bool script_load(Script *s, const char *path)
     return ok;
 }
 
-void script_run(Script *s, Guest *g, Gamepad *pad)
+/* With a window, the debug menu and host shortcuts belong to its thread. */
+static void send_event(Input *input, SDL_Event *event)
+{
+    if (input->guest->virtual_clock)
+        input_event(input, event);
+    else
+        SDL_PushEvent(event);
+}
+
+void script_run(Script *s, Guest *g, Input *input)
 {
     for (; s->next < s->count && s->lines[s->next].ms * SDL_NS_PER_MS <= g->now; s->next++) {
         const ScriptLine *l = &s->lines[s->next];
@@ -66,11 +75,11 @@ void script_run(Script *s, Guest *g, Gamepad *pad)
             SDL_Event e = {.gbutton = {.type = *l->action == 'h' ? SDL_EVENT_GAMEPAD_BUTTON_DOWN
                                                                  : SDL_EVENT_GAMEPAD_BUTTON_UP,
                                        .button = l->a}};
-            gamepad_event(pad, &e);
+            send_event(input, &e);
         } else if (!strcmp(l->action, "axis")) {
             SDL_Event e = {
                 .gaxis = {.type = SDL_EVENT_GAMEPAD_AXIS_MOTION, .axis = l->a, .value = l->b}};
-            gamepad_event(pad, &e);
+            send_event(input, &e);
         } else if (!strcmp(l->action, "move"))
             guest_mouse_move(g, l->a, l->b);
         else if (!strcmp(l->action, "save") && g->video.width) {

@@ -3,8 +3,8 @@
 #include "cockpit.h"
 #include <math.h>
 
-static const float meters_per_cell = 6; // Fine terrain grid, see docs/assets.md
-static const float cockpit_distance = 10;       // The aim is far away, too.
+static const float meters_per_cell = 6;   // Fine terrain grid, see docs/assets.md
+static const float cockpit_distance = 10; // The aim is far away, too.
 static const float screen_distance = 3, screen_width = 3.4f;
 static const float lens = 1.1f, pixel_aspect = 1.2f; // Of the game, see capture.c
 
@@ -113,9 +113,24 @@ static void place_screen(void)
     memcpy(st.down, (float[3]){0, -height, 0}, sizeof st.down);
 }
 
-static void look(Capture *c, const Eye eyes[2])
+Eye stereo_head(const Eye eyes[2])
 {
-    const float *back = eyes[0].axes[2];
+    Eye head = {0};
+    for (int i = 0; i < 3; i++) {
+        head.position[i] = (eyes[0].position[i] + eyes[1].position[i]) / 2;
+        float *axis = head.axes[i];
+        for (int j = 0; j < 3; j++)
+            axis[j] = eyes[0].axes[i][j] + eyes[1].axes[i][j];
+        float length = sqrtf(dot(axis, axis));
+        for (int j = 0; j < 3; j++)
+            axis[j] /= length;
+    }
+    return head;
+}
+
+static void look(Capture *c, const Eye eyes[2], const Eye *head)
+{
+    const float *back = head->axes[2];
     float tangent = 0;
     for (int i = 0; i < 2; i++) {
         tangent = fmaxf(tangent, fmaxf(-eyes[i].left, eyes[i].right));
@@ -145,10 +160,10 @@ static void arrange(Capture *c)
     st.panel = render_panel(c, st.frame, !zoomed);
 }
 
-void stereo_update(Capture *c, const Eye eyes[2])
+void stereo_update(Capture *c, const Eye eyes[2], const Eye *head)
 {
     bool fresh;
-    look(c, eyes);
+    look(c, eyes, head);
     st.frame = render_update(c, &fresh);
     if (fresh || !st.panel)
         arrange(c);
@@ -156,7 +171,7 @@ void stereo_update(Capture *c, const Eye eyes[2])
         suit(st.now_position, st.now_front);
 }
 
-static void draw_world(Capture *c, const Eye *eye, const float window[4])
+static void draw_world(Capture *c, const Eye *eye, const float window[4], float scale)
 {
     RenderView v = {.left = eye->left,
                     .right = eye->right,
@@ -169,7 +184,8 @@ static void draw_world(Capture *c, const Eye *eye, const float window[4])
         to_world(st.now_front, eye->axes[i], axis);
         for (int j = 0; j < 3; j++)
             v.matrix[j][i] = i == 2 ? -axis[j] : axis[j];
-        v.offset[i] = v.offset[i] / meters_per_cell + (st.now_position[i] - st.position[i]);
+        v.offset[i] =
+            v.offset[i] / (meters_per_cell * scale) + (st.now_position[i] - st.position[i]);
     }
     memcpy(v.window, window, sizeof v.window);
     render_scene(c, st.frame, &v);
@@ -181,18 +197,55 @@ static void to_suit(const float v[3], float out[3])
         out[i] = dot(v, st.axes[i]);
 }
 
-void stereo_draw(Capture *c, const Eye *eye, int width, int height)
+static void projection(const Eye *eye, float window[4])
 {
     float w = eye->right - eye->left, h = eye->top - eye->bottom;
-    const float window[4] = {2 / w, 2 / h, -(eye->right + eye->left) / w,
-                             -(eye->top + eye->bottom) / h};
+    window[0] = 2 / w;
+    window[1] = 2 / h;
+    window[2] = -(eye->right + eye->left) / w;
+    window[3] = -(eye->top + eye->bottom) / h;
+}
+
+static void panel(const Eye *eye, const float window[4], GLuint texture, const float corner[3],
+                  const float across[3], const float down[3])
+{
+    float corners[4][4];
+    for (int i = 0; i < 4; i++) {
+        float p[3];
+        for (int j = 0; j < 3; j++)
+            p[j] = corner[j] + (i & 1) * across[j] + (i < 2) * down[j] - eye->position[j];
+        float z = -dot(p, eye->axes[2]);
+        corners[i][0] = dot(p, eye->axes[0]) * window[0] + z * window[2];
+        corners[i][1] = dot(p, eye->axes[1]) * window[1] + z * window[3];
+        corners[i][2] = 0;
+        corners[i][3] = z;
+    }
+    render_texture(texture, corners);
+}
+
+void stereo_overlay(const Eye *head, const Eye *eye, GLuint texture, float aspect)
+{
+    float window[4], corner[3], across[3], down[3];
+    projection(eye, window);
+    for (int i = 0; i < 3; i++) {
+        across[i] = 1.4f * head->axes[0][i];
+        down[i] = -1.4f / aspect * head->axes[1][i];
+        corner[i] = head->position[i] - 1.5f * head->axes[2][i] - (across[i] + down[i]) / 2;
+    }
+    panel(eye, window, texture, corner, across, down);
+}
+
+void stereo_draw(Capture *c, const Eye *eye, int width, int height, float scale)
+{
+    float window[4];
+    projection(eye, window);
     glViewport(0, 0, width, height);
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     if (!st.frame || !st.frame->picture.width)
         return;
     if (st.world)
-        draw_world(c, eye, window);
+        draw_world(c, eye, window, scale);
     if (st.helmet) {
         Eye local = *eye;
         to_suit(eye->position, local.position);
@@ -201,18 +254,7 @@ void stereo_draw(Capture *c, const Eye *eye, int width, int height)
         cockpit_draw(&local, window, st.panel);
         return;
     }
-    float corners[4][4];
-    for (int i = 0; i < 4; i++) {
-        float p[3];
-        for (int j = 0; j < 3; j++)
-            p[j] = st.corner[j] + (i & 1) * st.across[j] + (i < 2) * st.down[j] - eye->position[j];
-        float z = -dot(p, eye->axes[2]);
-        corners[i][0] = dot(p, eye->axes[0]) * window[0] + z * window[2];
-        corners[i][1] = dot(p, eye->axes[1]) * window[1] + z * window[3];
-        corners[i][2] = 0;
-        corners[i][3] = z;
-    }
-    render_texture(st.panel, corners);
+    panel(eye, window, st.panel, st.corner, st.across, st.down);
 }
 
 bool stereo_point(const float origin[3], const float direction[3], float *x, float *y)
@@ -245,7 +287,7 @@ bool stereo_point(const float origin[3], const float direction[3], float *x, flo
     return true;
 }
 
-void stereo_preview(Capture *c, int side, int width, int height)
+Eye stereo_preview(Capture *c, int side, int width, int height, float scale)
 {
     float yaw = c->look.yaw * 2 * SDL_PI_F, pitch = c->look.pitch * 2 * SDL_PI_F;
     float x = sinf(yaw), z = cosf(yaw), y = sinf(pitch), h = cosf(pitch);
@@ -261,7 +303,8 @@ void stereo_preview(Capture *c, int side, int width, int height)
     // No interpolation between scripted frames.
     memcpy(st.now_position, st.position, sizeof st.position);
     memcpy(st.now_front, st.front, sizeof st.front);
-    stereo_draw(c, &eye, width, height);
+    stereo_draw(c, &eye, width, height, scale);
+    return eye;
 }
 
 void stereo_quit(void)

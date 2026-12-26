@@ -135,8 +135,12 @@ void guest_mouse_point(Guest *g, float x, float y)
 {
     const Mouse *m = &g->mouse;
     SDL_LockMutex(g->lock);
-    guest_mouse_place(g, m->min_x + x * (m->max_x - m->min_x + 1),
-                      m->min_y + y * (m->max_y - m->min_y + 1));
+    // A headset samples continuously. Only interrupt the guest for motion
+    // it can see, even if it has moved the cursor itself in the meantime.
+    x = SDL_clamp(m->min_x + x * (m->max_x - m->min_x + 1), m->min_x, m->max_x);
+    y = SDL_clamp(m->min_y + y * (m->max_y - m->min_y + 1), m->min_y, m->max_y);
+    if ((int)m->x != (int)x || (int)m->y != (int)y)
+        guest_mouse_place(g, x, y);
     SDL_UnlockMutex(g->lock);
 }
 

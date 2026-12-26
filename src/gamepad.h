@@ -2,10 +2,18 @@
 #pragma once
 #include "guest.h"
 
+enum { TRIGGER_ON = 10000, TRIGGER_OFF = 7000 };
+
+typedef struct {
+    int deadzone, turn, cursor; // Percent
+    int pitch; // 1 normal, -1 inverted, 0 off
+} GamepadSettings;
+
 /* Plays the game with a gamepad. Its sticks move the joystick of the guest in
    a mission, and the mouse elsewhere. Buttons press keys and mouse buttons. */
 typedef struct {
     Guest *guest;
+    GamepadSettings settings;
     bool mission;
     bool squad;         // Left shoulder: the second set of actions
     bool aiming;        // Left trigger: the right stick moves the cursor

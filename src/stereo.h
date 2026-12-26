@@ -10,13 +10,17 @@ typedef struct {
     float left, right, bottom, top; // Tangents
 } Eye;
 
+/* The midpoint and common orientation, including canted displays. */
+Eye stereo_head(const Eye eyes[2]);
 /* Take the newest frame, and tell the game what the head can see. */
-void stereo_update(Capture *c, const Eye eyes[2]);
+void stereo_update(Capture *c, const Eye eyes[2], const Eye *head);
 /* Into the current framebuffer */
-void stereo_draw(Capture *c, const Eye *eye, int width, int height);
+void stereo_draw(Capture *c, const Eye *eye, int width, int height, float scale);
+/* A head-relative panel for the debug menu. */
+void stereo_overlay(const Eye *head, const Eye *eye, GLuint texture, float aspect);
 /* Map a ray through an instrument or the sight back to the original picture,
    as fractions from the top left. */
 bool stereo_point(const float origin[3], const float direction[3], float *x, float *y);
 /* For headless scripts. Draw the left (-1) or right (+1) eye at the last look. */
-void stereo_preview(Capture *c, int side, int width, int height);
+Eye stereo_preview(Capture *c, int side, int width, int height, float scale);
 void stereo_quit(void);

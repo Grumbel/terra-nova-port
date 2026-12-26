@@ -2,8 +2,7 @@
 #include "gamepad.h"
 #include "keyboard.h"
 
-static const int slack = 6000, full = 31000, trigger_on = 10000, trigger_off = 7000;
-static const float pointer_speed = .8f; // Widths of the picture per second
+static const int full = 31000;
 
 /* A scan code, maybe with a modifier, or a mouse button */
 enum {
@@ -120,9 +119,9 @@ static void press(Gamepad *p, unsigned button, bool down)
 
 static void trigger(Gamepad *p, unsigned button, int value)
 {
-    if (value > trigger_on)
+    if (value > TRIGGER_ON)
         press(p, button, true);
-    else if (value < trigger_off)
+    else if (value < TRIGGER_OFF)
         press(p, button, false);
 }
 
@@ -173,7 +172,7 @@ void gamepad_event(Gamepad *p, const SDL_Event *e)
 }
 
 /* Removes a round dead zone. */
-static bool position(const int16_t *axes, float *x, float *y)
+static bool position(const int16_t *axes, float slack, float *x, float *y)
 {
     float length = SDL_sqrtf((float)axes[0] * axes[0] + (float)axes[1] * axes[1]);
     *x = *y = 0;
@@ -224,8 +223,9 @@ void gamepad_update(Gamepad *p)
             hold(p, i, false);
         guest_joystick(g, 0, 0);
     }
-    bool left = position(p->axes + SDL_GAMEPAD_AXIS_LEFTX, &lx, &ly);
-    position(p->axes + SDL_GAMEPAD_AXIS_RIGHTX, &rx, &ry);
+    float slack = p->settings.deadzone * 32767.f / 100;
+    bool left = position(p->axes + SDL_GAMEPAD_AXIS_LEFTX, slack, &lx, &ly);
+    position(p->axes + SDL_GAMEPAD_AXIS_RIGHTX, slack, &rx, &ry);
     float x = 0, y = 0; // Of the cursor
     if (now) {
         p->run &= left;
@@ -242,9 +242,11 @@ void gamepad_update(Gamepad *p)
         direction(p, BACK, p->run ? ly : 0);
         // Blend linear and quadratic response for fine turns near centre.
         float turn = rx * (.5f + .5f * SDL_fabsf(rx));
-        guest_joystick(g, joystick(turn, .22f), p->run ? 0 : joystick(ly, .35f));
+        guest_joystick(g, joystick(turn * p->settings.turn / 100, .22f),
+                       p->run ? 0 : joystick(ly, .35f));
         direction(p, STEP_LEFT, -lx);
         direction(p, STEP_RIGHT, lx);
+        ry *= p->settings.pitch;
         direction(p, LOOK_UP, -ry);
         direction(p, LOOK_DOWN, ry);
     } else {
@@ -252,7 +254,7 @@ void gamepad_update(Gamepad *p)
         y = SDL_clamp(ly + ry, -1.f, 1.f);
     }
     if (x || y) {
-        float speed = SDL_sqrtf(x * x + y * y) * pointer_speed * seconds;
+        float speed = SDL_sqrtf(x * x + y * y) * p->settings.cursor / 100 * seconds;
         // The picture is always shown at 4:3.
         guest_mouse_move(g, x * speed * g->video.width, y * speed * g->video.height * 4 / 3);
     }
