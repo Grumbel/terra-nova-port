@@ -16,12 +16,17 @@ In memory they are `IMAGE_DELTA` higher.
 | `mouse.c` | Mouse driver |
 | `sound.c` | The drivers of the Audio Interface Library |
 | `input.c`, `gamepad.c` | Keyboard, mouse and gamepad through SDL |
+| `menu.c`, `menu_draw.c`, `settings.c` | Port menu, controls reference and preferences |
 | `script.c` | Input at given times, for tests |
 
 ## Time
 
 The guest has its own clock, which advances with the size of the code it runs.
 Once per frame it waits for the wall clock. With `--headless` it never waits.
+
+The port menu stops the guest at a frame boundary. Only the host and the
+script clock advance until the closing button comes up. This lets a replay
+navigate the menu and take pictures without advancing the simulation.
 
 ## Speed
 

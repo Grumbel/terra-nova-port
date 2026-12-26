@@ -33,3 +33,4 @@ void gamepad_event(Gamepad *p, const SDL_Event *event);
 /* Call it regularly on the thread of the guest. */
 void gamepad_update(Gamepad *p);
 void gamepad_release(Gamepad *p);
+void gamepad_options(Gamepad *p);

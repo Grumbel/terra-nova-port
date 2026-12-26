@@ -1290,23 +1290,34 @@ void capture_look(Capture *c, Look look)
     SDL_UnlockMutex(c->lock);
 }
 
+const Picture *capture_original(const Frame *f, Picture *out)
+{
+    bool copied = false;
+    for (int i = 0; i < SCENES; i++) {
+        const Scene *s = &f->scenes[i];
+        if (!s->valid)
+            continue;
+        if (!copied) {
+            *out = f->picture;
+            copied = true;
+        }
+        for (int y = 0; y < s->height; y++)
+            for (int x = 0; x < s->width; x++) {
+                uint8_t *pixel = &out->pixels[(s->top + y) * out->width + s->left + x];
+                if (*pixel == mark(i))
+                    *pixel = s->drawn[y * s->width + x];
+            }
+    }
+    return copied ? out : &f->picture;
+}
+
 bool capture_save_drawn(Capture *c, const char *path)
 {
     bool fresh;
     const Frame *f = capture_take(c, &fresh);
     c->saved |= fresh;
     static Picture p;
-    p = f->picture;
-    for (int i = 0; i < SCENES; i++) {
-        const Scene *s = &f->scenes[i];
-        for (int y = 0; s->valid && y < s->height; y++)
-            for (int x = 0; x < s->width; x++) {
-                uint8_t *out = &p.pixels[(s->top + y) * p.width + s->left + x];
-                if (*out == mark(i))
-                    *out = s->drawn[y * s->width + x];
-            }
-    }
-    return picture_save(&p, path);
+    return picture_save(capture_original(f, &p), path);
 }
 
 bool capture_init(Capture *c)

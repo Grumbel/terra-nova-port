@@ -13,7 +13,7 @@ play() {
     mkdir -p "$work/$1"
     { printf '%s\n' '2000 key 1' '6000 key 1' '9000 key 1' '11000 key 1'; cat; } |
         sed "s|@|$work/$1-|" >"$work/$1.txt"
-    timeout 100 "$program" --headless --saves "$work/${2:-$1}" --script "$work/$1.txt" "$game" \
+    timeout 100 "$program" --headless --config-dir "$work/$1" --saves "$work/${2:-$1}" --script "$work/$1.txt" "$game" \
         >"$work/$1.log" 2>&1 || { echo "FAIL: $1 ended with an error"; tail -5 "$work/$1.log"; }
 }
 
@@ -53,13 +53,21 @@ walk='28000 axis 1 -32768
 34000 pad 6
 35000 save @c.png
 35100 quit'; } | play strafe &
-# In a pause the game doesn't draw its view again, but the picture must stay.
+# The overlay remains visible on the frozen frame.
 { echo "$mission"; echo '26000 shot @a.png
 26100 view 1
+28500 shot @enhanced.png
 28500 pad 6
 29500 shot @b.png
 30500 shot @c.png
-30600 quit'; } | play opengl &
+30600 pad 12
+30800 pad 0
+31000 shot @graphics.png
+31100 pad 14
+31300 shot @original.png
+31400 pad 14
+31600 shot @restored.png
+31700 quit'; } | play opengl &
 # A head that looks elsewhere must not change the game, also after new views.
 { echo "$mission"; echo '26100 view 1
 26200 look 30 10
@@ -96,8 +104,11 @@ check 'only the old joystick setting changes' same expected.cfg legacy/TNOVA/TN.
 check 'the stick walks forward with an old save' same walk-a.png legacy-a.png
 check 'the pause stops the mission' same strafe-a.png strafe-b.png
 check 'the mission goes on after it' differ strafe-b.png strafe-c.png
-check 'OpenGL draws the view' differ opengl-a.png opengl-b.png
-check 'the view stays in a pause' same opengl-b.png opengl-c.png
+check 'OpenGL draws the view' differ opengl-a.png opengl-enhanced.png
+check 'Start shows the port menu' differ opengl-enhanced.png opengl-b.png
+check 'the view stays in the port menu' same opengl-b.png opengl-c.png
+check 'the original view can be selected' differ opengl-graphics.png opengl-original.png
+check 'switching back restores the same view' same opengl-graphics.png opengl-restored.png
 check 'the game goes on while the head looks elsewhere' differ head-a.png head-b.png
 if grep -q -i '^no opengl\|^shader:' "$work/opengl.log"; then
     echo 'FAIL: OpenGL reports errors'; failed=1; fi

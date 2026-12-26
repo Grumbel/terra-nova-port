@@ -18,3 +18,4 @@ bool vr_frame(void);
 void vr_mirror(int width, int height);
 /* For scripts: save both eyes, side by side. */
 bool vr_save(const char *path);
+void vr_recenter(void);

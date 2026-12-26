@@ -28,7 +28,6 @@ static const uint16_t mission[COUNT][2] = {
     [SDL_GAMEPAD_BUTTON_DPAD_LEFT] = {KEY(2), KEY(F1)},        // Members of the squad
     [SDL_GAMEPAD_BUTTON_DPAD_DOWN] = {KEY(3), KEY(F2)},        //
     [SDL_GAMEPAD_BUTTON_DPAD_RIGHT] = {KEY(4), KEY(F3)},       //
-    [SDL_GAMEPAD_BUTTON_START] = {KEY(P), KEY(O)},             // Pause, options
     [SDL_GAMEPAD_BUTTON_BACK] = {KEY(M), KEY(F8)},             // Map, objectives
     [SDL_GAMEPAD_BUTTON_LEFT_STICK] = {0, KEY(I)},             // Run, infrared
     [SDL_GAMEPAD_BUTTON_RIGHT_STICK] = {KEY(F), KEY(G)},       // Center the view, full screen
@@ -38,7 +37,7 @@ static const uint16_t mission[COUNT][2] = {
 static const uint16_t menu[COUNT] = {
     [SDL_GAMEPAD_BUTTON_SOUTH] = FIRE,          [RT] = FIRE,
     [SDL_GAMEPAD_BUTTON_EAST] = KEY(ESCAPE),    [SDL_GAMEPAD_BUTTON_WEST] = LOCK,
-    [SDL_GAMEPAD_BUTTON_NORTH] = KEY(RETURN),   [SDL_GAMEPAD_BUTTON_START] = KEY(O),
+    [SDL_GAMEPAD_BUTTON_NORTH] = KEY(RETURN),
     [SDL_GAMEPAD_BUTTON_DPAD_UP] = KEY(UP),     [SDL_GAMEPAD_BUTTON_DPAD_DOWN] = KEY(DOWN),
     [SDL_GAMEPAD_BUTTON_DPAD_LEFT] = KEY(LEFT), [SDL_GAMEPAD_BUTTON_DPAD_RIGHT] = KEY(RIGHT),
 };
@@ -101,20 +100,26 @@ static void press(Gamepad *p, unsigned button, bool down)
         return;
     if (p->mission) {
         p->pressed[button] = mission[button][p->squad];
-        p->options = p->pressed[button] == KEY(O);
+        p->options = false;
         if (button == SDL_GAMEPAD_BUTTON_LEFT_STICK && !p->squad)
             p->run = true;
-    } else if (button == SDL_GAMEPAD_BUTTON_START && guest_paused(p->guest))
-        p->pressed[button] = KEY(P);
-    else if (p->options && menu[button] == KEY(ESCAPE)) {
+    } else if (p->options && menu[button] == KEY(ESCAPE)) {
         p->pressed[button] = KEY(O); // Escape does not close them.
         p->options = false;
     } else {
         p->pressed[button] = menu[button];
-        p->options ^= menu[button] == KEY(O);
     }
     if (p->pressed[button])
         act(p, p->pressed[button], true);
+}
+
+void gamepad_options(Gamepad *p)
+{
+    SDL_LockMutex(p->guest->lock);
+    key(p, KEY(O), true);
+    key(p, KEY(O), false);
+    p->options = !p->options;
+    SDL_UnlockMutex(p->guest->lock);
 }
 
 static void trigger(Gamepad *p, unsigned button, int value)

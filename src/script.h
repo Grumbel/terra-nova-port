@@ -25,4 +25,4 @@ typedef struct {
 
 bool script_load(Script *s, const char *path);
 /* On the thread of the guest */
-void script_run(Script *s, Guest *g, Input *input);
+void script_run(Script *s, Guest *g, Input *input, uint64_t now);

@@ -1,6 +1,8 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
 #include "../vr.h"
 #include <assert.h>
+#include <stdlib.h>
+#include <unistd.h>
 
 static void axis(Input *in, int axis, int value)
 {
@@ -23,47 +25,171 @@ static void tap(Input *in, int code)
     button(in, code, false);
 }
 
+static void key(Input *in, SDL_Scancode code)
+{
+    SDL_Event e = {.key = {.type = SDL_EVENT_KEY_DOWN, .scancode = code}};
+    input_event(in, &e);
+    e.type = SDL_EVENT_KEY_UP;
+    input_event(in, &e);
+}
+
 static void check_menu(Input *in)
 {
     Guest *g = in->guest;
+    Menu *m = &in->menu;
     unsigned keys = g->key_write;
     axis(in, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 30000);
     assert(g->mouse.buttons == 1);
-    axis(in, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 30000);
     tap(in, SDL_GAMEPAD_BUTTON_START);
-    assert(in->debug.open && !g->mouse.buttons && !g->gameport.axes[1]);
+    assert(m->open && SDL_GetAtomicInt(&m->paused) && !g->mouse.buttons);
+    assert(!g->gameport.axes[0] && !g->gameport.axes[1] && g->key_write == keys);
+    axis(in, SDL_GAMEPAD_AXIS_LEFTY, -31000);
+    assert(m->items[m->row] == CONTINUE);
+    axis(in, SDL_GAMEPAD_AXIS_LEFTY, 0);
     axis(in, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 25000);
     assert(!g->mouse.buttons);
-    tap(in, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
-    assert(in->debug.pointer == POINTER_HAND);
-    tap(in, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
-    assert(in->debug.pointer == POINTER_MANUAL);
+    tap(in, SDL_GAMEPAD_BUTTON_DPAD_UP);
+    assert(m->items[m->row] == QUIT);
     tap(in, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
-    tap(in, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
-    assert(in->debug.scale == 110);
-    tap(in, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    assert(m->items[m->row] == CONTINUE);
+
+    // One step per deflection, with a neutral position between steps.
+    axis(in, SDL_GAMEPAD_AXIS_LEFTY, 22000);
+    axis(in, SDL_GAMEPAD_AXIS_LEFTY, 31000);
+    assert(m->items[m->row] == GRAPHICS);
+    axis(in, SDL_GAMEPAD_AXIS_LEFTY, 0);
+    axis(in, SDL_GAMEPAD_AXIS_LEFTY, 30000);
+    assert(m->items[m->row] == CONTROLS);
+    tap(in, SDL_GAMEPAD_BUTTON_SOUTH);
+    assert(m->page == CONTROLS);
     tap(in, SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+    assert(in->gamepad.settings.turn == 95);
     tap(in, SDL_GAMEPAD_BUTTON_EAST);
-    assert(!in->debug.open && g->key_write == keys);
+    assert(m->page == MAIN && m->items[m->row] == CONTROLS);
+    button(in, SDL_GAMEPAD_BUTTON_START, true);
+    assert(!m->open && SDL_GetAtomicInt(&m->paused));
+    tap(in, SDL_GAMEPAD_BUTTON_SOUTH);
+    button(in, SDL_GAMEPAD_BUTTON_START, false);
+    assert(!SDL_GetAtomicInt(&m->paused) && g->key_write == keys);
+
+    // Do not move or fire on the way back to center.
     axis(in, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 15000);
-    assert(!g->mouse.buttons);
+    axis(in, SDL_GAMEPAD_AXIS_LEFTY, 18000);
+    assert(!g->mouse.buttons && !g->gameport.axes[1]);
+    axis(in, SDL_GAMEPAD_AXIS_LEFTY, 0);
     axis(in, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 0);
     axis(in, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 20000);
     assert(g->mouse.buttons == 1);
     axis(in, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 0);
+    axis(in, SDL_GAMEPAD_AXIS_RIGHTX, 0);
     axis(in, SDL_GAMEPAD_AXIS_RIGHTX, 32767);
     assert(g->gameport.axes[0] > .9f && g->gameport.axes[0] < 1);
 
-    SDL_Event e = {.key = {.type = SDL_EVENT_KEY_DOWN, .scancode = SDL_SCANCODE_F7}};
-    input_event(in, &e);
-    assert(in->debug.open && !g->gameport.axes[0]);
-    for (int i = 0; i < 3; i++)
-        tap(in, SDL_GAMEPAD_BUTTON_DPAD_UP);
+    key(in, SDL_SCANCODE_F12);
+    assert(m->open && !g->gameport.axes[0]);
+    key(in, SDL_SCANCODE_DOWN);
+    key(in, SDL_SCANCODE_DOWN);
+    key(in, SDL_SCANCODE_RETURN);
+    key(in, SDL_SCANCODE_UP);
+    key(in, SDL_SCANCODE_UP);
+    key(in, SDL_SCANCODE_SPACE);
+    assert(in->gamepad.settings.turn == 100);
+    key(in, SDL_SCANCODE_BACKSPACE);
+    key(in, SDL_SCANCODE_ESCAPE);
+    assert(!m->open && g->key_write == keys);
+
+    m->headset = true;
+    tap(in, SDL_GAMEPAD_BUTTON_GUIDE);
+    tap(in, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    tap(in, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
     tap(in, SDL_GAMEPAD_BUTTON_SOUTH);
-    assert(in->debug.pointer == POINTER_HEAD && in->debug.scale == 100);
-    assert(in->gamepad.settings.turn == 100 && g->key_write == keys);
+    assert(m->page == HEADSET);
+    tap(in, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    assert(m->settings[POINTER] == POINTER_HAND);
+    tap(in, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    assert(m->settings[POINTER] == POINTER_MANUAL);
+    tap(in, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    tap(in, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    assert(m->settings[SCALE] == 110);
+    tap(in, SDL_GAMEPAD_BUTTON_GUIDE);
+    assert(!m->open && g->key_write == keys);
+}
+
+static void click(Input *in, int x, int row)
+{
+    SDL_Event e = {.button = {.type = SDL_EVENT_MOUSE_BUTTON_DOWN,
+                              .button = SDL_BUTTON_LEFT,
+                              .x = x,
+                              .y = FIRST_ROW + row * ROW_HEIGHT + 5}};
     input_event(in, &e);
-    assert(!in->debug.open);
+    e.type = SDL_EVENT_MOUSE_BUTTON_UP;
+    input_event(in, &e);
+}
+
+static void check_desktop(Guest *g)
+{
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
+    SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
+    assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO));
+    Sound *s = &g->sound;
+    s->device = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, NULL);
+    SDL_AudioSpec format = {SDL_AUDIO_U8, 1, 22050};
+    s->samples = SDL_CreateAudioStream(&format, &format);
+    assert(s->device && s->samples && SDL_PutAudioStreamData(s->samples, "audio", 5));
+
+    char dir[] = "/tmp/terranova-test-XXXXXX", path[128];
+    assert(mkdtemp(dir));
+    snprintf(path, sizeof path, "%s/settings.conf", dir);
+    Input in;
+    input_init(&in, g, path);
+    in.window = SDL_CreateWindow("test", MENU_W, MENU_H, SDL_WINDOW_HIDDEN);
+    assert(in.window);
+    unsigned keys = g->key_write;
+    key(&in, SDL_SCANCODE_F7);
+    assert(SDL_AudioDevicePaused(s->device) && !SDL_GetAudioStreamQueued(s->samples));
+    click(&in, 200, 2);
+    assert(in.menu.page == SOUND);
+    click(&in, 200, 0);
+    assert(SDL_GetAudioStreamGain(s->samples) == 0);
+    click(&in, 200, 0);
+    click(&in, MENU_RIGHT - 12 - 8 * 8, 1); // Left arrow on < 100% >
+    assert(in.menu.settings[EFFECTS] == 95 && SDL_GetAudioStreamGain(s->samples) == .95f);
+    click(&in, 200, 2);
+    click(&in, 200, 0);
+    assert(!SDL_GetAtomicInt(&in.menu.paused) && !SDL_AudioDevicePaused(s->device));
+    assert(g->key_write == keys && !g->mouse.buttons);
+    key(&in, SDL_SCANCODE_F6);
+    assert(g->keys[keys] == 88 && g->keys[keys + 1] == (88 | 128));
+
+    // Reopen the configuration in a fresh session.
+    Input next;
+    input_init(&next, g, path);
+    assert(next.menu.settings[EFFECTS] == 95 && !next.menu.settings[MUTE]);
+    assert(!unlink(path) && !rmdir(dir));
+    SDL_DestroyWindow(in.window);
+    sound_destroy(s);
+    SDL_Quit();
+}
+
+static void check_original(void)
+{
+    static Frame frame;
+    static Picture scratch;
+    frame.picture.width = 3;
+    frame.picture.height = 1;
+    frame.picture.pixels[1] = VIEW_COLOR;
+    frame.picture.pixels[2] = 9; // HUD drawn on top of the scene
+    assert(capture_original(&frame, &scratch) == &frame.picture);
+    Scene *scene = &frame.scenes[0];
+    scene->valid = true;
+    scene->left = 1;
+    scene->width = 2;
+    scene->height = 1;
+    scene->drawn[0] = 42;
+    scene->drawn[1] = 43;
+    const Picture *picture = capture_original(&frame, &scratch);
+    assert(picture->pixels[1] == 42 && picture->pixels[2] == 9);
+    assert(frame.picture.pixels[1] == VIEW_COLOR);
 }
 
 static void check_head(void)
@@ -80,8 +206,8 @@ int main(void)
 {
     static Guest g;
     Input in;
-    input_init(&in, &g);
     g.lock = SDL_CreateMutex();
+    input_init(&in, &g, NULL);
     g.video.width = 320;
     g.video.height = 200;
     g.now = g.drawn = SDL_NS_PER_SECOND;
@@ -122,8 +248,10 @@ int main(void)
     assert(g.key_write == sizeof expected && !memcmp(g.keys, expected, sizeof expected));
     check_menu(&in);
     check_head();
+    check_original();
     input_release(&in);
     assert(!g.gameport.axes[0] && !g.gameport.axes[1]);
+    check_desktop(&g);
     SDL_DestroyMutex(g.lock);
     return 0;
 }

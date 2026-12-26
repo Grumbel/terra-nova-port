@@ -14,14 +14,20 @@ The directory is the one that has `TNOVA` and `_ISO` in it. Without it, the
 port looks in the default Steam library, or in `$TERRANOVA_DATA`. For work on
 the code, use `nix develop` and `make -C src`.
 
-Saved games and settings are in `~/.local/state/terranova`. The installation
-does not change. To save, click on the locker at the top left of your
-quarters. The description may stay empty.
+The startup log lists the paths in use, the display and audio drivers and
+connected gamepads. By default, saves and the game's own `TNOVA/TN.CFG`
+live in `~/.local/state/terranova`. The port writes menu settings to
+`~/.config/terranova/settings.conf` on the first change. These directories
+follow `XDG_STATE_HOME` and `XDG_CONFIG_HOME`. The installation stays intact.
+
+To save a game, click on the locker at the top left of your quarters.
+The description may stay empty.
 
 - `--fullscreen` starts in full screen. Alt+Enter switches.
 - `--vr` plays with a headset, see below.
 - `--original` starts with the 3D view as the game draws it. Alt+O switches.
 - `--saves DIR`, `--cd FILE` and `--soundfont FILE` choose other files.
+- `--config-dir DIR` chooses the directory for port settings.
 - `--show-paths` prints the startup paths and their sources without starting the game.
 - `--help` lists the rest. Arguments after `--` go to the game.
 
@@ -46,12 +52,12 @@ Plug it in at any time. Names are those of an Xbox controller.
 | D-pad up, left, down, right | Weapon 1, 2, 3, 4 | Entire squad, member 1, 2, 3 |
 | Left stick click | Run until you let go of the stick | Infrared |
 | Right stick click | Center the view | Full view |
-| Start | Pause | Options |
+| Start or Guide | Port menu | Port menu |
 | Back | Map on the display | Objectives |
 
-In menus both sticks move the cursor. A clicks, X is the right mouse button,
-Y is Enter, B is Escape and skips videos, and Start opens and closes the
-options.
+In the original game's menus both sticks move the cursor. A clicks, X is
+the right mouse button, Y is Enter and B is Escape and skips videos.
+Choose **Game options** in the port menu to send O to the game.
 
 `docs/keys.md` lists the keyboard.
 
@@ -68,8 +74,8 @@ By default the cursor follows the centre of your headset view. Look at a
 target through the sight, at a cockpit display or at the menu screen. Use
 the right trigger to fire or click. Looking outside these areas leaves the
 cursor at the last hit. Turn the suit with the right stick to bring a target
-into the sight. **F7** lets you switch to the right controller or manual
-aim with the mouse or gamepad.
+into the sight. **Headset** in the port menu lets you switch to the right
+controller or manual aim with the mouse or gamepad.
 
 The controllers use these gamepad actions.
 
@@ -85,25 +91,29 @@ The controllers use these gamepad actions.
 Keyboard, mouse and gamepad work, too. Vive and Windows Mixed Reality
 controllers have fewer buttons and lack some functions.
 
-## Debug menu
+## Port menu
 
-Press **F7** or **LT + Start** on a gamepad. In VR, hold the left trigger
-and click the right stick. Keep the trigger held to use the stick as a
-D-pad. The menu appears in both eyes and in the window.
+Press **Start**, **Guide**, **F12** or **F7** to pause and open the menu.
+Press the same button again to resume. In VR you can also hold the left
+trigger and click the right stick. The menu appears in both eyes and in
+the window. P still toggles the game's own pause separately.
 
-- Use the arrows or D-pad to select a row with up/down and adjust it with
-  left/right. Enter or A activates a row, including **Reset defaults**.
-  Escape or B closes the menu.
-- **VR pointer** selects Head, Right hand or Manual. Holding LT on a
-  gamepad temporarily gives the right stick control of the sight.
-- **World size** starts at 100% (6 metres per terrain cell). Increase it to
-  make the world feel larger. The helmet and menu stay the same size.
-- Adjust turn speed, vertical look (normal, inverted or off), stick dead
-  zone and cursor speed. Cursor speed is in screen widths per second,
-  with 100% covering one width.
+Use the D-pad, left stick or arrows to move up and down and adjust values
+with left and right. A, Enter or Space selects. B, Escape or Backspace
+goes back. With the mouse, click a row or its arrows and right-click to
+go back. The two columns show the main suit controls. **Help** has more
+pages for the keyboard, cockpit, squad orders and saving.
 
-Changes apply immediately and last until exit. The mission keeps running.
-Pause it with P or Start before opening the menu if needed.
+- **Graphics** switches the desktop 3D view between enhanced and original.
+- **Sound** adjusts effects, speech and MIDI music when available.
+- **Controls** adjusts turning, vertical look, stick dead zone and cursor
+  speed. At 100% the cursor can travel one screen width per second.
+- **Headset** lets you recenter while facing forward, choose how to aim
+  and set world size. At 100% each terrain cell spans six metres. The
+  helmet and menu stay the same size.
+
+Menu changes are saved immediately. Command-line overrides and window
+shortcuts apply to the current run.
 
 ## Limits
 

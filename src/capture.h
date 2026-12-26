@@ -67,5 +67,7 @@ void capture_retrace(struct Guest *g);
 Frame *capture_take(Capture *c, bool *fresh);
 /* Thread-safe. The game uses it from its next frame on. */
 void capture_look(Capture *c, Look look);
+/* The DOS picture, using scratch to restore views replaced by capture marks. */
+const Picture *capture_original(const Frame *f, Picture *scratch);
 /* For scripts: save the frame of the next shot as the game draws it. */
 bool capture_save_drawn(Capture *c, const char *path);

@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
 #include "vr.h"
-#include "debug.h"
+#include "menu.h"
 #include <epoxy/egl.h>
 #include <epoxy/glx.h>
 #define XR_USE_GRAPHICS_API_OPENGL
@@ -44,6 +44,7 @@ static struct {
     XrSystemId system;
     XrSession session;
     XrSpace room, aim[HANDS];
+    bool recenter;
     XrActionSet set;
     XrAction actions[ACTIONS];
     XrPath hands[HANDS];
@@ -474,6 +475,7 @@ void vr_close(void)
 {
     if (vr.input) {
         release();
+        vr.input->menu.headset = false;
         capture_look(&vr.guest->capture, (Look){0});
     }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -542,7 +544,8 @@ static bool hit(const Eye *pose, float *x, float *y)
 void vr_head_pointer(Input *input, const Eye *head)
 {
     float x, y;
-    if (input->debug.open || input->debug.pointer != POINTER_HEAD || !hit(head, &x, &y))
+    if (SDL_GetAtomicInt(&input->menu.paused) || input->menu.settings[POINTER] != POINTER_HEAD ||
+        !hit(head, &x, &y))
         return;
     Guest *g = input->guest;
     SDL_LockMutex(g->lock);
@@ -584,7 +587,8 @@ static void read_controllers(XrTime time)
         release();
         return;
     }
-    if (!vr.input->debug.open && vr.input->debug.pointer == POINTER_HAND)
+    if (!SDL_GetAtomicInt(&vr.input->menu.paused) &&
+        vr.input->menu.settings[POINTER] == POINTER_HAND)
         hand_pointer(time);
     else
         vr.point[0] = vr.point[1] = -1;
@@ -607,10 +611,10 @@ static void read_controllers(XrTime time)
     press(SDL_GAMEPAD_BUTTON_NORTH, clicked(SECONDARY, LEFT));
     press(SDL_GAMEPAD_BUTTON_LEFT_STICK, clicked(STICK_CLICK, LEFT));
     bool stick = clicked(STICK_CLICK, RIGHT);
-    bool debug = vr.buttons[SDL_GAMEPAD_BUTTON_MISC1];
+    bool shortcut = vr.buttons[SDL_GAMEPAD_BUTTON_MISC1];
     bool center = vr.buttons[SDL_GAMEPAD_BUTTON_RIGHT_STICK];
-    press(SDL_GAMEPAD_BUTTON_MISC1, stick && !center && (debug || vr.pulled));
-    press(SDL_GAMEPAD_BUTTON_RIGHT_STICK, stick && !debug && (center || !vr.pulled));
+    press(SDL_GAMEPAD_BUTTON_MISC1, stick && !center && (shortcut || vr.pulled));
+    press(SDL_GAMEPAD_BUTTON_RIGHT_STICK, stick && !shortcut && (center || !vr.pulled));
     // Once down, it stays the same button until it is up.
     bool menu = clicked(MENU, LEFT), other = clicked(MENU, RIGHT);
     bool back = vr.buttons[SDL_GAMEPAD_BUTTON_BACK], start = vr.buttons[SDL_GAMEPAD_BUTTON_START];
@@ -670,8 +674,9 @@ static bool draw_eye(const Surface *s, const Eye *head, const Eye *eye)
         !check(xrWaitSwapchainImage(s->swapchain, &wait), "No picture"))
         return false;
     glBindFramebuffer(GL_FRAMEBUFFER, s->samples);
-    stereo_draw(&vr.guest->capture, eye, s->width, s->height, vr.input->debug.scale / 100.f);
-    debug_draw(vr.input, s->width, s->height, head, eye);
+    stereo_draw(&vr.guest->capture, eye, s->width, s->height,
+                vr.input->menu.settings[SCALE] / 100.f);
+    menu_draw(vr.input, s->width, s->height, head, eye);
     copy(s->samples, s->joined, s);
     glBindFramebuffer(GL_FRAMEBUFFER, s->target);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s->images[number],
@@ -725,6 +730,45 @@ static bool draw_eyes(XrTime time, XrCompositionLayerProjectionView layers[2])
     return true;
 }
 
+void vr_recenter(void)
+{
+    vr.recenter = true;
+}
+
+/* Place a new local space at the current head position, keeping the horizon level.
+   Do this between frames so both eyes and the submitted layer use the same space. */
+static bool recenter(XrTime time)
+{
+    XrReferenceSpaceCreateInfo info = {.type = XR_TYPE_REFERENCE_SPACE_CREATE_INFO,
+                                       .referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL,
+                                       .poseInReferenceSpace.orientation.w = 1};
+    XrSpace local, view, room;
+    if (XR_FAILED(xrCreateReferenceSpace(vr.session, &info, &local)))
+        return false;
+    info.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
+    XrSpaceLocation head = {.type = XR_TYPE_SPACE_LOCATION};
+    if (XR_SUCCEEDED(xrCreateReferenceSpace(vr.session, &info, &view))) {
+        if (XR_FAILED(xrLocateSpace(view, local, time, &head)))
+            head.locationFlags = 0;
+        xrDestroySpace(view);
+    }
+    xrDestroySpace(local);
+    if (!(head.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT))
+        return false;
+    float axes[3][3];
+    axes_of(head.pose.orientation, axes);
+    float angle = SDL_atan2f(axes[2][0], axes[2][2]) / 2;
+    info.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
+    info.poseInReferenceSpace.orientation = (XrQuaternionf){0, SDL_sinf(angle), 0, SDL_cosf(angle)};
+    if (head.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT)
+        info.poseInReferenceSpace.position = head.pose.position;
+    if (XR_FAILED(xrCreateReferenceSpace(vr.session, &info, &room)))
+        return false;
+    xrDestroySpace(vr.room);
+    vr.room = room;
+    return true;
+}
+
 bool vr_frame(void)
 {
     vr.drawn = false;
@@ -748,6 +792,15 @@ bool vr_frame(void)
         return false;
     }
     keep_context();
+    if (vr.recenter) {
+        vr.recenter = false;
+        Menu *m = &vr.input->menu;
+        SDL_strlcpy(m->message,
+                    recenter(state.predictedDisplayTime) ? "View centered"
+                                                         : "Could not center the view",
+                    sizeof m->message);
+        m->dirty = true;
+    }
     XrCompositionLayerProjectionView views[2];
     XrCompositionLayerProjection layer = {.type = XR_TYPE_COMPOSITION_LAYER_PROJECTION,
                                           .space = vr.room,

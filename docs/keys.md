@@ -54,7 +54,7 @@ These are read while held, by their place on a US keyboard.
 | M | Large map |
 | N | Center on the player |
 | < or comma, > or period | Zoom |
-| F9, F10, F11, F12 | Squad, sensor ranges, weapon ranges, mission |
+| F9, F10, F11, F6 | Squad, sensor ranges, weapon ranges, mission |
 | Left button, right button held | Place a marker, move the map |
 
 ## Squad
@@ -104,7 +104,8 @@ Do not press Ctrl+Alt+5, 6 or 7 *. They stop for a debugger of the developers,
 which ends the game.
 
 The port adds Alt+Enter for full screen, Alt+O for the 3D view as the game
-draws it, Ctrl+F10 to release the mouse and F7 for the debug menu.
+draws it, Ctrl+F10 to release the mouse and F12 or F7 for the port menu.
+F6 sends the game's original F12 for the mission layer on the map.
 
 ## In the code
 

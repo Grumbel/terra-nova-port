@@ -236,8 +236,8 @@ void stereo_overlay(const Eye *head, const Eye *eye, GLuint texture, float aspec
     float window[4], corner[3], across[3], down[3];
     projection(eye, window);
     for (int i = 0; i < 3; i++) {
-        across[i] = 1.4f * head->axes[0][i];
-        down[i] = -1.4f / aspect * head->axes[1][i];
+        across[i] = 1.9f * head->axes[0][i];
+        down[i] = -1.9f / aspect * head->axes[1][i];
         corner[i] = head->position[i] - 1.5f * head->axes[2][i] - (across[i] + down[i]) / 2;
     }
     panel(eye, window, texture, corner, across, down);

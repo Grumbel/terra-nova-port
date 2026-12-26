@@ -16,7 +16,7 @@ Eye stereo_head(const Eye eyes[2]);
 void stereo_update(Capture *c, const Eye eyes[2], const Eye *head);
 /* Into the current framebuffer */
 void stereo_draw(Capture *c, const Eye *eye, int width, int height, float scale);
-/* A head-relative panel for the debug menu. */
+/* A head-relative panel for the port menu. */
 void stereo_overlay(const Eye *head, const Eye *eye, GLuint texture, float aspect);
 /* Map a ray through an instrument or the sight back to the original picture,
    as fractions from the top left. */

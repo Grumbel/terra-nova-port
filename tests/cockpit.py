@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com>
-"""Check stereo, head pointing and the debug menu on Coastline without a headset."""
+"""Check stereo, head pointing and the port menu on Coastline without a headset."""
 import argparse
 import pathlib
 import subprocess
@@ -44,19 +44,22 @@ script = """2000 key 1
 32400 look 0 -29
 33000 left {work}/down.png
 33600 left {work}/map.png
-33700 pad 15
+33700 pad 6
 33900 pad 12
+34100 pad 12
+34300 pad 0
+34500 pad 12
 {increase}
-36100 left {work}/menu-left.png
-36100 right {work}/menu-right.png
-36200 pad 1
-36400 look 0 -18
-37000 left {work}/large-left.png
-37000 right {work}/large-right.png
-37000 look 180 0
-37000 left {work}/back-left.png
-37000 right {work}/back-right.png
-37100 quit
+36700 left {work}/menu-left.png
+36700 right {work}/menu-right.png
+36900 pad 6
+37100 look 0 -18
+37700 left {work}/large-left.png
+37700 right {work}/large-right.png
+37700 look 180 0
+37700 left {work}/back-left.png
+37700 right {work}/back-right.png
+37800 quit
 """
 
 
@@ -110,9 +113,8 @@ def check(work):
     if np.any(old[:, :, 1] > old[:, :, 0] + 60):
         raise SystemExit("A second cursor stayed at the old position")
 
-    # Share opens the menu. Down and right raise world size. The menu
-    # itself is at 1.5 m, even when looking down.
-    separation(read("menu-left"), read("menu-right"), "debug menu",
+    # Start, Headset, World size. The menu stays at 1.5 m when looking down.
+    separation(read("menu-left"), read("menu-right"), "port menu",
                440, 350, 390, 230, 21, 24)
     # Doubling the scale halves the disparity on the same piece of ground.
     separation(read("large-left"), read("large-right"), "scaled terrain",
@@ -123,7 +125,7 @@ def check(work):
     separation(*back, "headrest", 495, 305, 118, 255, 38, 43)
     separation(*back, "rear lights", 545, 196, 230, 62, 31, 35)
     separation(*back, "shoulder grille", 68, 300, 225, 230, 42, 48)
-    print("ok: terrain, sight, instruments, cameras, head pointer, debug menu and rear helmet")
+    print("ok: terrain, sight, instruments, cameras, head pointer, port menu and rear helmet")
 
 
 def main():
@@ -133,10 +135,10 @@ def main():
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as work:
         path = pathlib.Path(work) / "cockpit.txt"
-        increase = "\n".join(f"{34100+i*200} pad 14" for i in range(10))
+        increase = "\n".join(f"{34700+i*200} pad 14" for i in range(10))
         path.write_text(script.format(work=work, increase=increase))
-        subprocess.run([args.program, "--headless", "--vr", "--saves", work, "--script", path,
-                        args.game], check=True, timeout=180)
+        subprocess.run([args.program, "--headless", "--vr", "--saves", work,
+                        "--config-dir", work, "--script", path, args.game], check=True, timeout=180)
         check(path.parent)
 
 

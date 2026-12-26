@@ -1,12 +1,11 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
 #include "input.h"
 #include "keyboard.h"
-#include "debug.h"
 
-void input_init(Input *in, Guest *guest)
+void input_init(Input *in, Guest *guest, const char *config)
 {
     *in = (Input){.guest = guest, .gamepad.guest = guest};
-    debug_defaults(in);
+    menu_init(in, config);
 }
 
 /* The mouse stays in the window from the first click until Ctrl+F10. */
@@ -20,6 +19,9 @@ static void key(Input *in, SDL_Scancode code, bool down)
     if (code >= SDL_arraysize(scan_table) || !scan_table[code] || in->down[code] == down)
         return;
     in->down[code] = down;
+    // F12 belongs to the port menu. Keep the mission map layer on F6.
+    if (code == SDL_SCANCODE_F6)
+        code = SDL_SCANCODE_F12;
     guest_key(in->guest, scan_table[code] | (extended_key(code) ? 0x100 : 0), down);
 }
 
@@ -43,7 +45,7 @@ void input_release(Input *in)
 
 void input_event(Input *in, const SDL_Event *e)
 {
-    if (debug_event(in, e))
+    if (menu_event(in, e))
         return;
     static const int8_t buttons[] = {-1, 0, 2, 1};
     switch (e->type) {

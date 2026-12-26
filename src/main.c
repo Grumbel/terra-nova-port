@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
 #include "guest.h"
-#include "debug.h"
+#include "menu.h"
 #include "render.h"
 #include "script.h"
 #include "stereo.h"
@@ -8,12 +8,12 @@
 #include <errno.h>
 #include <getopt.h>
 #include <stdlib.h>
-#include <sys/stat.h>
 #include <sys/utsname.h>
 
 typedef struct {
     Guest guest;
     Script script;
+    uint64_t menu_time;
     Input input;
     bool headset;
     char arguments[128];
@@ -29,7 +29,26 @@ typedef struct {
 static void frame(Guest *g, void *user)
 {
     Host *h = user;
-    script_run(&h->script, g, &h->input);
+    Script *s = &h->script;
+    script_run(s, g, &h->input, g->now + h->menu_time);
+    // Keep host input and scripted screenshots running while guest time stands still.
+    while (SDL_GetAtomicInt(&h->input.menu.paused) && !g->done && !SDL_GetAtomicInt(&g->quit)) {
+        if (g->virtual_clock) {
+            if (s->next == s->count) {
+                fputs("Script ended in the port menu\n", stderr);
+                guest_stop(g, 1);
+                return;
+            }
+            h->menu_time = s->lines[s->next].ms * SDL_NS_PER_MS - g->now;
+        } else {
+            uint64_t start = SDL_GetTicksNS();
+            SDL_Delay(10);
+            uint64_t elapsed = SDL_GetTicksNS() - start;
+            h->menu_time += elapsed;
+            g->wall_start += elapsed;
+        }
+        script_run(s, g, &h->input, g->now + h->menu_time);
+    }
     gamepad_update(&h->input.gamepad);
 }
 
@@ -77,7 +96,7 @@ static void close_window(Host *h)
 {
     if (h->context) {
         vr_close();
-        debug_quit();
+        menu_quit();
         stereo_quit();
         render_quit();
         SDL_GL_DestroyContext(h->context);
@@ -111,11 +130,11 @@ static void shot(void *user, const char *path, int eye)
         SDL_zeroa(head.position);
         if (h->headset)
             vr_head_pointer(&h->input, &head);
-        stereo_draw(&h->guest.capture, &view, width, height, h->input.debug.scale / 100.f);
-        debug_draw(&h->input, width, height, &head, &view);
+        stereo_draw(&h->guest.capture, &view, width, height, h->input.menu.settings[SCALE] / 100.f);
+        menu_draw(&h->input, width, height, &head, &view);
     } else {
         render_draw(&h->guest.capture, width, height);
-        debug_draw(&h->input, width, height, NULL, NULL);
+        menu_draw(&h->input, width, height, NULL, NULL);
     }
     if (!render_save(path, width, height))
         fprintf(stderr, "%s: %s\n", path, SDL_GetError());
@@ -132,7 +151,7 @@ static void draw(Host *h)
         vr_mirror(width, height);
     else {
         render_draw(&h->guest.capture, width, height);
-        debug_draw(&h->input, width, height, NULL, NULL);
+        menu_draw(&h->input, width, height, NULL, NULL);
     }
     if (waiting == headset) // The headset sets the pace.
         SDL_GL_SetSwapInterval(waiting = !headset);
@@ -152,7 +171,8 @@ static void window(Host *h)
     SDL_AtomicInt *original = &h->guest.capture.original;
     while (!SDL_GetAtomicInt(&h->finished)) {
         for (SDL_Event e; SDL_PollEvent(&e);) {
-            bool alt = e.type == SDL_EVENT_KEY_DOWN && (e.key.mod & SDL_KMOD_ALT);
+            bool alt = e.type == SDL_EVENT_KEY_DOWN && (e.key.mod & SDL_KMOD_ALT) &&
+                       !SDL_GetAtomicInt(&h->input.menu.paused);
             if (e.type == SDL_EVENT_QUIT)
                 guest_quit(&h->guest);
             else if (alt && e.key.key == SDLK_RETURN)
@@ -173,11 +193,11 @@ static void usage(void)
     puts("Usage: terranova [OPTION]... [GAME-DIRECTORY] [-- GAME-ARGUMENT...]\n"
          "Run Terra Nova: Strike Force Centauri from its installed files.\n\n"
          "  --cd FILE       ISO image of the CD (default: _ISO/TNF108.ISO)\n"
-         "  --saves DIR     directory for saved games and settings\n"
+         "  --saves DIR     directory for saved games and DOS settings\n"
+         "  --config-dir DIR  port settings (default: ~/.config/terranova)\n"
          "  --soundfont FILE  instruments for the music\n"
          "  --fullscreen    start in full screen\n"
          "  --vr            play with a headset, through OpenXR\n"
-         "                 F7 opens the debug menu for VR and gamepad settings\n"
          "  --original      start with the 3D view as the game draws it (Alt+O)\n"
          "  --headless      no window, and time that does not wait\n"
          "  --script FILE   play back input and save pictures\n"
@@ -308,24 +328,12 @@ static bool make_settings(Dos *dos)
     return n < sizeof out && dos_save(dos, path, (const uint8_t *)out, n);
 }
 
-static bool make_directories(const char *path)
-{
-    char part[1024];
-    snprintf(part, sizeof part, "%s", path);
-    for (char *p = part + 1; (p = strchr(p, '/')); p++) {
-        *p = 0;
-        if (mkdir(part, 0777) && errno != EEXIST)
-            return false;
-        *p = '/';
-    }
-    return !mkdir(part, 0777) || errno == EEXIST;
-}
-
 int main(int argc, char **argv)
 {
     enum {
         CD = 256,
         SAVES,
+        CONFIG_DIR,
         SOUNDFONT,
         RECORD,
         FULLSCREEN,
@@ -339,6 +347,7 @@ int main(int argc, char **argv)
     };
     static const struct option options[] = {{"cd", 1, 0, CD},
                                             {"saves", 1, 0, SAVES},
+                                            {"config-dir", 1, 0, CONFIG_DIR},
                                             {"fullscreen", 0, 0, FULLSCREEN},
                                             {"headless", 0, 0, HEADLESS},
                                             {"script", 1, 0, SCRIPT},
@@ -355,6 +364,7 @@ int main(int argc, char **argv)
     Dos *dos = &h->guest.dos;
     const char *cd = NULL, *script = NULL, *saves = NULL,
                *soundfont = getenv("TERRANOVA_SOUNDFONT");
+    const char *config_dir = NULL, *config_source = "--config-dir";
     const char *record = NULL, *font_source = "TERRANOVA_SOUNDFONT";
     bool headless = false, fullscreen = false, paths = false;
     // Arguments behind "--" are for the game.
@@ -370,6 +380,9 @@ int main(int argc, char **argv)
         switch (o) {
         case CD:
             cd = optarg;
+            break;
+        case CONFIG_DIR:
+            config_dir = optarg;
             break;
         case SAVES:
             saves = optarg;
@@ -412,12 +425,16 @@ int main(int argc, char **argv)
     const char *data = optind < own ? argv[optind] : getenv("TERRANOVA_DATA");
     const char *root_source = optind < own ? "argument" : "TERRANOVA_DATA";
     const char *save_source = "--saves";
-    if (!directory(dos->root, sizeof dos->root, data, "XDG_DATA_HOME", ".local/share",
+    char config[1024], config_file[1100];
+    if (!directory(config, sizeof config, config_dir, "XDG_CONFIG_HOME", ".config", "terranova",
+                   &config_source) ||
+        !directory(dos->root, sizeof dos->root, data, "XDG_DATA_HOME", ".local/share",
                    "Steam/steamapps/common/Terra Nova Strike Force Centauri", &root_source) ||
         !directory(dos->saves, sizeof dos->saves, saves, "XDG_STATE_HOME", ".local/state",
                    "terranova", &save_source))
         return 1;
     char image[1100], settings[1100];
+    snprintf(config_file, sizeof config_file, "%s/settings.conf", config);
     snprintf(image, sizeof image, "%s/_ISO/TNF108.ISO", dos->root);
     snprintf(settings, sizeof settings, "%s/TNOVA/TN.CFG", dos->saves);
 #ifdef SOUNDFONT_PATH
@@ -433,6 +450,7 @@ int main(int argc, char **argv)
     show_path(out, "CD image", cd ? cd : image, cd ? "--cd" : "game data");
     show_path(out, "Save directory", dos->saves, save_source);
     show_path(out, "DOS configuration", settings, "save directory");
+    show_path(out, "Port configuration", config_file, config_source);
     if (soundfont && *soundfont)
         show_path(out, "SoundFont", soundfont, font_source);
     else
@@ -447,8 +465,8 @@ int main(int argc, char **argv)
         fprintf(stderr, "Recording: %s\n", SDL_GetError());
         return 1;
     }
-    if (!make_directories(dos->saves)) {
-        perror(dos->saves);
+    if (!SDL_CreateDirectory(dos->saves)) {
+        fprintf(stderr, "%s: %s\n", dos->saves, SDL_GetError());
         return 1;
     }
     if (h->headset && !headless) // Runtimes know GLX best. Wayland needs EGL.
@@ -479,7 +497,15 @@ int main(int argc, char **argv)
     h->script.shot_user = h;
     h->guest.frame = frame;
     h->guest.frame_user = h;
-    input_init(&h->input, &h->guest);
+    input_init(&h->input, &h->guest, config_file);
+    h->input.menu.headset = h->headset;
+    fullscreen |= h->input.menu.settings[FULL_SCREEN];
+    if (!h->headset && h->input.menu.settings[RENDERER])
+        SDL_SetAtomicInt(&h->guest.capture.original, 1);
+    fprintf(stderr, "3D view: %s\n",
+            SDL_GetAtomicInt(&h->guest.capture.original) ? "original" : "enhanced");
+    if (!headless)
+        fputs("Port menu: Start / Guide / F12\n", stderr);
     if (headless)
         run(h);
     else {

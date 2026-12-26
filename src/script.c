@@ -54,7 +54,7 @@ bool script_load(Script *s, const char *path)
     return ok;
 }
 
-/* With a window, the debug menu and host shortcuts belong to its thread. */
+/* With a window, the port menu and host shortcuts belong to its thread. */
 static void send_event(Input *input, SDL_Event *event)
 {
     if (input->guest->virtual_clock)
@@ -63,10 +63,14 @@ static void send_event(Input *input, SDL_Event *event)
         SDL_PushEvent(event);
 }
 
-void script_run(Script *s, Guest *g, Input *input)
+void script_run(Script *s, Guest *g, Input *input, uint64_t now)
 {
-    for (; s->next < s->count && s->lines[s->next].ms * SDL_NS_PER_MS <= g->now; s->next++) {
+    for (; s->next < s->count && s->lines[s->next].ms * SDL_NS_PER_MS <= now; s->next++) {
         const ScriptLine *l = &s->lines[s->next];
+        if (SDL_GetAtomicInt(&input->menu.paused) &&
+            (!strcmp(l->action, "down") || !strcmp(l->action, "press") ||
+             !strcmp(l->action, "move")))
+            continue;
         if (!strcmp(l->action, "down") || !strcmp(l->action, "up"))
             guest_key(g, l->a, *l->action == 'd');
         else if (!strcmp(l->action, "press") || !strcmp(l->action, "release"))

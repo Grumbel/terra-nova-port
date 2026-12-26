@@ -392,6 +392,7 @@ static struct {
     float low[2][FINE_CHUNKS * FINE_CHUNKS], high[2][FINE_CHUNKS * FINE_CHUNKS];
     unsigned ground_serial, tiles_serial, clouds_serial;
     GLuint cursor;
+    bool original;
     float cursor_rect[4], original_rect[4], hot_x, hot_y;
 } r;
 
@@ -566,7 +567,8 @@ static GLuint object_texture(Capture *c, int number)
 
 static void upload_frame(const Frame *f)
 {
-    const Picture *p = &f->picture;
+    static Picture scratch;
+    const Picture *p = r.original ? capture_original(f, &scratch) : &f->picture;
     uint8_t colors[768];
     for (int i = 0; i < 768; i++)
         colors[i] = p->palette[i] << 2 | p->palette[i] >> 4;
@@ -770,6 +772,12 @@ const Frame *render_update(Capture *c, bool *fresh)
 {
     const Frame *f = capture_take(c, fresh);
     if (f->picture.width) {
+        // The menu can switch views without advancing the guest a single frame.
+        bool original = SDL_GetAtomicInt(&c->original);
+        if (r.original != original) {
+            r.original = original;
+            *fresh = true;
+        }
         if (*fresh)
             upload_frame(f);
         upload_assets(c);
@@ -792,7 +800,8 @@ static void draw_picture(Capture *c, const Frame *f, int left, int low, int w, i
     GLint views[SCENES][4] = {0};
     glViewport(left, low, w, h);
     glEnable(GL_SCISSOR_TEST);
-    for (int i = 0; i < SCENES; i++) {
+    int views_to_draw = r.original ? 0 : SCENES;
+    for (int i = 0; i < views_to_draw; i++) {
         const Scene *s = &f->scenes[i];
         if (!s->valid)
             continue;
