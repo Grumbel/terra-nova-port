@@ -20,7 +20,7 @@ static const struct {
     [POINTER] = {"vr-pointer", POINTER_HEAD, POINTER_HEAD, POINTER_MANUAL, 1},
     [SCALE] = {"world-size", 100, 50, 300, 10},
     [STYLE] = {"suit-style", STYLE_COCKPIT, STYLE_COCKPIT, STYLE_NONE, 1},
-    [COCKPIT] = {"cockpit-size", 100, 20, 150, 10},
+    [COCKPIT] = {"cockpit-size", 100, 10, 150, 5},
 };
 
 static void apply(Input *in)

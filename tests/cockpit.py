@@ -248,7 +248,7 @@ def main():
     parser.add_argument("game")
     args = parser.parse_args()
     increase = "\n".join(f"{34800+i*180} pad 14" for i in range(10))
-    shrink = "\n".join(f"{39000+i*180} pad 13" for i in range(5))
+    shrink = "\n".join(f"{39000+i*95} pad 13" for i in range(10))
 
     def play(suit, offset, work, style=0, size=100):
         path = pathlib.Path(work) / "cockpit.txt"
