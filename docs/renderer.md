@@ -248,13 +248,17 @@ can focus on the text.
   `SNNNA`, `SNNSA` and `SNNHA.SMK` show the helmets of the Standard, Scout
   and Heavy suit from outside: the first has a T-shaped sensor, the second
   goggles and a breathing mask, the third a cowl with a camera.
-- The helmet and its screens move along with the middle of the eyes, or
-  leaning would lead through the shell. The shell takes its direction from
-  the suit or the head. The screens always take it from the suit, as a
-  screen that turns with the head could not be looked at.
+- The helmet that faces the front is locked in place like the cockpit.
+  The other one follows the middle of the eyes and turns with the head.
+  The screens are always locked in place, as a screen that turns with the
+  head could not be looked at. Without a helmet only they are drawn.
+- The cockpit size setting scales the helmets, too. The model is a real
+  helmet at 30 % (`HELMET_SIZE`). As the scale does not change its angles,
+  the opening has to be narrower than the view of a headset, or the rim
+  is never seen. It reaches about 45° to the sides.
 - The screens are 2.5 m away with the same angle for every pixel. `pieces`
   lists the parts of the panel that they show, without the painted metal.
-  The opening of each helmet leaves all of them visible to both eyes, so
+  The opening of each helmet leaves all of them visible to both eyes from 30 % on, so
   check the lowest buttons after changing the first rings or the screens.
   Pointing works on the whole instrument, including the gaps, where only
   the cursor is drawn.

@@ -13,11 +13,12 @@ typedef struct {
 typedef enum {
     STYLE_COCKPIT, // Room to look around, with solid instruments
     STYLE_HELMET,  // Close to the head, but it faces the front of the suit
-    STYLE_HEAD     // The same turns with the head
+    STYLE_HEAD,    // The same turns with the head
+    STYLE_NONE     // Only the sight and the floating screens
 } SuitStyle;
 
 typedef struct {
-    float world, cockpit; // Sizes. A helmet has its own.
+    float world, cockpit; // Sizes
     SuitStyle style;
 } Suit;
 

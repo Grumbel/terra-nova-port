@@ -120,6 +120,10 @@ static void check_menu(Input *in)
     assert(menu_suit(m).style == STYLE_HELMET);
     tap(in, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
     assert(menu_suit(m).style == STYLE_HEAD);
+    tap(in, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    assert(menu_suit(m).style == STYLE_NONE);
+    tap(in, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    assert(menu_suit(m).style == STYLE_COCKPIT);
     tap(in, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
     tap(in, SDL_GAMEPAD_BUTTON_DPAD_LEFT);
     assert(m->settings[COCKPIT] == 90);

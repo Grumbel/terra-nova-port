@@ -228,8 +228,8 @@ static void worn(void)
 {
     enum { LINING = 0x6e3f36 }; // Like the cap of the pilot
     static const Ring rings[] = {
-        {150, 204, 101, 164, 3.4f}, {137, 196, 96, 153, 3.4f},   {128, 198, 98, 155, 3.4f},
-        {92, 216, 118, 170, 3},     {70, 213, 122, 172, 2.8f},   {10, 198, 134, 174, 2.4f},
+        {150, 150, 84, 132, 3.8f},  {137, 143, 79, 125, 3.8f},   {128, 145, 81, 127, 3.8f},
+        {108, 180, 112, 160, 3.2f}, {80, 198, 120, 170, 2.8f},   {10, 198, 134, 176, 2.4f},
         {-60, 182, 140, 172, 2.2f}, {-130, 152, 126, 156, 2.2f}, {-185, 96, 84, 104, 2.2f},
         {-206, 0, 0, 0, 2},
     };
@@ -238,10 +238,10 @@ static void worn(void)
     // Radial slots on both sides of the rim, as painted
     for (int side = 0; side < 2; side++)
         pads(rings[2], rings[3], side * 180 - 54, side * 180 + 54, 9, 24, 36, 6, 4, FRAME);
-    pads(rings[2], rings[3], 72, 108, 6, 15, 34, 5, 4, RUBBER);
-    pads(rings[2], rings[3], 246, 294, 6, 17, 34, 5, 4, RUBBER);
+    pads(rings[2], rings[3], 246, 258, 6, 11, 32, 5, 4, RUBBER);
+    pads(rings[2], rings[3], 282, 294, 6, 11, 32, 5, 4, RUBBER);
     // The crossbar of the sensor lights the brow, and its stem the chin.
-    Plane brow = between(rings[3], rings[4], 90), chin = between(rings[3], rings[4], 270);
+    Plane brow = between(rings[2], rings[3], 90), chin = between(rings[2], rings[3], 270);
     plate(brow, 0, 0, 190, 20, 5, 14, 6, 3, PAINT);
     plate(brow, 0, 0, 158, 7, 8, 6, 3, 1, OPTIC);
     plate(chin, 0, 4, 58, 34, 6, 18, 8, 3, PAINT);

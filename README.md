@@ -73,7 +73,7 @@ the three camera feeds on those displays. G switches between the helmet
 and the game's full view. Menus and the large map appear on a screen.
 The window shows the left eye.
 
-**Suit style** in the port menu under **Headset** has three choices.
+**Suit style** in the port menu under **Headset** has four choices.
 
 - **Cockpit** has room to look around and solid instruments.
 - **Helmet** fits closely around your head, like in the suit-up movies.
@@ -82,6 +82,7 @@ The window shows the left eye.
   the suit.
 - **On head** is the same helmet, but it turns with your head, so that you
   can look out in every direction. The screens stay in front of the suit.
+- **No helmet** leaves only the sight and the floating screens.
 
 By default the cursor follows the centre of your headset view. Look at a
 target through the sight, at a cockpit display or at the menu screen. Use
@@ -128,8 +129,8 @@ keyboard, cockpit, squad orders and saving.
 - **Headset** lets you recenter while facing forward, choose how to aim
   and the style of the suit, and set the sizes of the world and the cockpit. At 100% each terrain
   cell spans six metres and the displays sit about a metre away.
-  **Cockpit size** only affects the cockpit style. The sight and menu
-  stay the same size. **Suit style** is described above.
+  Lower **Cockpit size** for a closer fit. A helmet has its real size
+  at 30%. The sight, the floating screens and the menu stay the same size. **Suit style** is described above.
 
 Menu changes are saved immediately. Command-line overrides and window
 shortcuts apply to the current run.

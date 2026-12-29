@@ -89,15 +89,13 @@ static struct {
     bool ready;
 } mesh;
 
-bool cockpit_point(const float origin[3], const float direction[3], const float head[3],
-                   const Suit *suit, float *x, float *y)
+bool cockpit_point(const float origin[3], const float direction[3], const Suit *suit, float *x,
+                   float *y)
 {
     bool cockpit = suit->style == STYLE_COCKPIT;
     const Instrument *mounts = cockpit ? mesh.helmet->mounts : mesh.screens;
     float k = 1000 / (cockpit ? suit->cockpit : 1);
     Vec o = {k * origin[0], k * origin[1], k * origin[2]};
-    if (!cockpit)
-        o = add(o, -k, (Vec){head[0], head[1], head[2]});
     Vec ray = {direction[0], direction[1], direction[2]};
     float nearest = INFINITY;
     for (unsigned i = 0; i < INSTRUMENTS; i++) {
@@ -372,10 +370,10 @@ static void place_screens(void)
 {
     static const struct {
         float yaw, pitch;
-    } at[INSTRUMENTS] = {[BROW] = {0, 25},          [ZOOM] = {0, 25},    [TARGET] = {0, 25},
-                         [WEAPON] = {0, -29.5f},    [MAP] = {0, -29.5f}, [COMM] = {-26.5f, -29.5f},
-                         [STATUS] = {26.5f, -29.5f}};
-    const float distance = 2500, across = 9.4f, down = across * 1.2f;
+    } at[INSTRUMENTS] = {[BROW] = {0, 22.5f},       [ZOOM] = {0, 22.5f}, [TARGET] = {0, 22.5f},
+                         [WEAPON] = {0, -27.5f},    [MAP] = {0, -27.5f}, [COMM] = {-21.5f, -27.5f},
+                         [STATUS] = {21.5f, -27.5f}};
+    const float distance = 2500, across = 7.6f, down = across * 1.2f;
     for (int i = 0; i < INSTRUMENTS; i++) {
         const Instrument *from = &mesh.helmet->mounts[i];
         // These share the plane of the instrument next to them.
@@ -659,16 +657,16 @@ void cockpit_draw(const Eye *eye, const Eye *head, const float window[4], GLuint
     if (suit->style == STYLE_COCKPIT)
         draw_part(eye, suit->cockpit, panel, mesh.sight, mesh.cockpit);
     else {
-        // The helmet travels with the head. Its neck may not turn, though.
-        Eye worn = *eye, turned = in_head(eye, head);
-        for (int i = 0; i < 3; i++)
-            worn.position[i] -= head->position[i];
         // The sight is behind the helmet and the screens, whatever its depth.
         glClear(GL_DEPTH_BUFFER_BIT);
         glUniform1f(detail, 6);
-        draw_part(suit->style == STYLE_HEAD ? &turned : &worn, 1, panel, mesh.cockpit, mesh.worn);
+        Eye turned = in_head(eye, head);
+        // The model has the size of a real helmet.
+        if (suit->style != STYLE_NONE)
+            draw_part(suit->style == STYLE_HEAD ? &turned : eye, suit->cockpit / HELMET_SIZE, panel,
+                      mesh.cockpit, mesh.worn);
         glUniform1i(floating, true);
-        draw_part(&worn, 1, panel, mesh.worn, mesh.count);
+        draw_part(eye, 1, panel, mesh.worn, mesh.count);
     }
     glDisable(GL_DEPTH_TEST);
 }

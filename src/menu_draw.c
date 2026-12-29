@@ -93,8 +93,8 @@ static const char *const hints[][2] = {
     [TURN] = {"Horizontal response of", "the right stick."},
     [CURSOR] = {"100% moves one screen", "width per second."},
     [SCALE] = {"100% is six metres per", "terrain cell."},
-    [STYLE] = {"The helmet faces ahead", "or turns with your head."},
-    [COCKPIT] = {"Has no effect on the two", "helmet styles."},
+    [STYLE] = {"A helmet faces ahead or", "turns with your head."},
+    [COCKPIT] = {"30% is a real helmet.", "Larger is less tight."},
     [POINTER] = {"Manual uses the mouse", "or gamepad to aim."},
     [RECENTER] = {"Face forward, then", "select to set the center."},
     [RESET] = {"Restore the four gamepad", "settings above."},
@@ -258,7 +258,7 @@ static void legend(SDL_Renderer *r, SDL_Gamepad *pad, int x, const char *title,
 static void value_text(Input *in, MenuItem item, char out[24])
 {
     static const char *const pointer[] = {"Head", "Right hand", "Manual"};
-    static const char *const style[] = {"Cockpit", "Helmet", "On head"};
+    static const char *const style[] = {"Cockpit", "Helmet", "On head", "No helmet"};
     static const char *const pitch[] = {"Inverted", "Off", "Normal"};
     if (item == TOPIC) {
         snprintf(out, 24, "< %s >", help[in->menu.topic].title);

@@ -19,7 +19,7 @@ static const struct {
     [CURSOR] = {"cursor-speed", 80, 10, 200, 10},
     [POINTER] = {"vr-pointer", POINTER_HEAD, POINTER_HEAD, POINTER_MANUAL, 1},
     [SCALE] = {"world-size", 100, 50, 300, 10},
-    [STYLE] = {"suit-style", STYLE_COCKPIT, STYLE_COCKPIT, STYLE_HEAD, 1},
+    [STYLE] = {"suit-style", STYLE_COCKPIT, STYLE_COCKPIT, STYLE_NONE, 1},
     [COCKPIT] = {"cockpit-size", 100, 20, 150, 10},
 };
 
@@ -113,7 +113,7 @@ void menu_change(Input *in, MenuItem item, int step)
         // Selecting cycles through values. Left and right stop at the ends of a slider.
         int value = menu_value(in, item) + (step ? step : 1) * options[item].step;
         int min = options[item].min, max = options[item].max;
-        if (!step || max - min <= 2)
+        if (!step || max - min <= 3)
             value = value < min ? max : value > max ? min : value;
         value = SDL_clamp(value, min, max);
         if (item == FULL_SCREEN && !SDL_SetWindowFullscreen(in->window, value)) {

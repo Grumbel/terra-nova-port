@@ -175,8 +175,8 @@ static void worn(void)
 {
     enum { OCHRE = 0x8a5a2c, CAMO = 0x3f5c3c, LINING = 0x4d5b61 };
     static const Ring rings[] = {
-        {150, 220, 105, 171, 2.6f}, {140, 210, 98, 162, 2.6f},   {122, 214, 102, 165, 2.6f},
-        {104, 222, 114, 172, 2.5f}, {78, 222, 122, 174, 2.4f},   {10, 200, 134, 174, 2.2f},
+        {150, 155, 84, 135, 3.2f},  {142, 150, 80, 130, 3.2f},   {132, 155, 85, 135, 3.2f},
+        {128, 156, 86, 136, 3.2f},  {106, 188, 116, 166, 2.8f},  {10, 200, 134, 176, 2.3f},
         {-60, 178, 138, 170, 2.1f}, {-130, 146, 122, 150, 2.1f}, {-180, 92, 82, 100, 2.1f},
         {-200, 0, 0, 0, 2},
     };
@@ -186,9 +186,9 @@ static void worn(void)
     for (int side = 0; side < 2; side++) {
         // The vanes of the painting run up from the cheeks.
         float cheek = side ? 212 : 292, ear = side * 180;
-        pads(rings[3], rings[4], cheek, cheek + 36, 6, 19, 25, 6, 4, COBALT);
-        pads(rings[3], rings[4], side ? 118 : 26, side ? 154 : 62, 6, 18, 18, 4, 3, JADE);
-        pads(rings[1], rings[2], ear - 8, ear + 8, 4, 9, 8, 3, 2, LIGHT);
+        pads(rings[3], rings[4], cheek, cheek + 36, 6, 12, 25, 6, 4, COBALT);
+        pads(rings[3], rings[4], side ? 118 : 26, side ? 154 : 62, 6, 11, 18, 4, 3, JADE);
+        pads(rings[1], rings[2], ear - 8, ear + 8, 4, 6, 8, 3, 2, LIGHT);
 
         Plane filter = between(rings[4], rings[5], side ? 224 : 316);
         arc(filter, 25, 25, 0, 360, 11, 20, 26, 4, TITANIUM);
@@ -202,8 +202,8 @@ static void worn(void)
         arc(pod, 12, 12, 0, 360, 5, 11, 9, 2, LIGHT);
         plate(pod, 0, 0, 20, 20, 9, 8, 6, 3, COBALT);
     }
-    Plane bridge = between(rings[1], rings[3], 90);
-    plate(bridge, 0, 0, 74, 40, 8, 16, 12, 4, ALLOY);
+    Plane bridge = between(rings[2], rings[4], 90);
+    plate(bridge, 0, 0, 74, 34, 8, 16, 12, 4, ALLOY);
     plate(bridge, 0, 2, 46, 7, 11, 6, 3, 1, LIGHT);
     Plane rest = plane((Vec){0, -8, -190}, 180, 0);
     arc(rest, 48, 58, 0, 360, 14, 18, 26, 5, TITANIUM);

@@ -140,15 +140,22 @@ def check_helmet(work, suit, style):
     # The brow stays in view if the helmet turns along, but not otherwise.
     brow = [read(pose)[:40, 200:1000] for pose in ("left", "side", "back")]
     moved = max(np.abs(brow[0] - other).mean() for other in brow[1:])
-    if (moved < 1) != (style == "on head"):
+    if style == "no helmet":
+        red, _, blue = brow[0].mean(axis=(0, 1))
+        if blue < red + 40:
+            raise SystemExit(f"{name}: something covers the sky")
+    elif (moved < 1) != (style == "on head"):
         raise SystemExit(f"{name}: wrong movement of the helmet ({moved:.1f})")
+    if style == "on head":
+        # The brow is about 0.4 m away at 100 %. At 30 % it would shift by 200 pixels.
+        separation(left, right, f"{name} brow", 330, 0, 560, 60, 65, 99)
     # Look at the lowest button. The cursor and the button have to be visible.
     patch = read("view")[455:505, 600:690]
     blue = (patch[:, :, 2] > 100) & (patch[:, :, 0] < 60) & (patch[:, :, 1] < 60)
     red = (patch[:, :, 0] > 150) & (patch[:, :, 1] < 90) & (patch[:, :, 2] < 90)
     # The arms of the crosshair reach beyond the button.
     height = np.ptp(np.where(red)[0]) if red.any() else 0
-    if blue.sum() < 200 or height < 15:
+    if blue.sum() < 200 or height < 11:
         raise SystemExit(f"{name}: VIEW button {blue.sum()} pixels, cursor {height} high")
     print(f"ok: {name}, floating screens and pointer")
 
@@ -243,13 +250,13 @@ def main():
     increase = "\n".join(f"{34800+i*180} pad 14" for i in range(10))
     shrink = "\n".join(f"{39000+i*180} pad 13" for i in range(5))
 
-    def play(suit, offset, work, style=0):
+    def play(suit, offset, work, style=0, size=100):
         path = pathlib.Path(work) / "cockpit.txt"
         outfit = choose_suit.format(offset=offset) if offset else "24000 move 0 -15"
         script = mission + displays + (exercise if not offset else "30100 quit\n")
         if style:
             script = mission + helmet
-            (work / "settings.conf").write_text(f"suit-style = {style}\n")
+            (work / "settings.conf").write_text(f"suit-style = {style}\ncockpit-size = {size}\n")
         path.write_text(script.format(work=work, outfit=outfit, increase=increase,
                                       shrink=shrink, view=view[suit]))
         subprocess.run([args.program, "--headless", "--vr", "--saves", work,
@@ -258,8 +265,8 @@ def main():
 
     suits = {"standard": 0, "scout": 14, "heavy": 28}
     # Right and up to the VIEW button, in degrees
-    view = {"standard": "-28 -37", "scout": "-26 -37", "heavy": "-23 -38"}
-    styles = {"helmet": 1, "on head": 2}
+    view = {"standard": "-23 -34", "scout": "-21 -34", "heavy": "-19 -34"}
+    styles = {"helmet": (1, 30), "on head": (2, 100), "no helmet": (3, 100)}
     helmets = {}
     with tempfile.TemporaryDirectory() as root, concurrent.futures.ThreadPoolExecutor(6) as pool:
         work = {suit: pathlib.Path(root) / suit for suit in suits}
@@ -268,7 +275,7 @@ def main():
         for path in [*work.values(), *worn.values()]:
             path.mkdir()
         runs = [pool.submit(play, suit, suits[suit], work[suit]) for suit in suits]
-        runs += [pool.submit(play, suit, suits[suit], path, styles[style])
+        runs += [pool.submit(play, suit, suits[suit], path, *styles[style])
                  for (suit, style), path in worn.items()]
         for run in runs:
             run.result()

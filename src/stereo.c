@@ -291,11 +291,10 @@ bool stereo_point(const float origin[3], const float direction[3], const Suit *s
                   float *y)
 {
     if (st.helmet) {
-        float from[3], ray[3], head[3];
+        float from[3], ray[3];
         to_suit(origin, from);
         to_suit(direction, ray);
-        to_suit(st.head.position, head);
-        if (cockpit_point(from, ray, head, suit, x, y))
+        if (cockpit_point(from, ray, suit, x, y))
             return true;
     }
     const float *a = st.across, *d = st.down, margin = 0.15f;
