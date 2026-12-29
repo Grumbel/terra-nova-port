@@ -87,6 +87,7 @@ exercise = """30100 look 0 -18
 38550 pad 0
 38700 pad 12
 38850 pad 12
+38925 pad 12
 {shrink}
 40000 pad 6
 40100 look 0 0
@@ -98,21 +99,62 @@ exercise = """30100 look 0 -18
 42300 quit
 """
 
+# Turn around in a helmet, then look at VIEW, one of the lowest buttons.
+helmet = """28100 look -50 0
+28400 left {work}/side.png
+28500 look 180 0
+28800 left {work}/back.png
+28900 look 0 -29
+29500 left {work}/down.png
+29500 right {work}/down-right.png
+29600 look {view}
+30200 left {work}/view.png
+30300 quit
+"""
 
-def check(work, suit, helmets):
+
+def read_from(work):
     def read(name):
         with Image.open(work / (name + ".png")) as image:
             return np.array(image.convert("RGB"), float)
+    return read
 
-    # At 1280 pixels across and 64 mm between the eyes, the sight at
-    # 10 m shifts by 3.4 pixels and a display at 1 m by 34 pixels.
-    def separation(left, right, name, x, y, w, h, near, far):
-        patch = left[y:y+h, x:x+w]
-        errors = [np.abs(patch - right[y:y+h, x-d:x+w-d]).mean() for d in range(min(x + 1, 100))]
-        shift = np.argmin(errors)
-        if not near <= shift <= far or errors[shift] > errors[0] * 0.7:
-            raise SystemExit(f"Unexpected stereo separation for {name} ({shift} pixels)")
 
+# At 1280 pixels across and 64 mm between the eyes, the sight at
+# 10 m shifts by 3.4 pixels and a display at 1 m by 34 pixels.
+def separation(left, right, name, x, y, w, h, near, far):
+    patch = left[y:y+h, x:x+w]
+    errors = [np.abs(patch - right[y:y+h, x-d:x+w-d]).mean() for d in range(min(x + 1, 100))]
+    shift = np.argmin(errors)
+    if not near <= shift <= far or errors[shift] > errors[0] * 0.7:
+        raise SystemExit(f"Unexpected stereo separation for {name} ({shift} pixels)")
+
+
+def check_helmet(work, suit, style):
+    read = read_from(work)
+    name = f"{suit} {style}"
+    left, right = read("left"), read("right")
+    separation(left, right, f"{name} sight", 600, 465, 80, 70, 2, 5)
+    # The screens are 2.5 m away, and the map is above the middle when looking down.
+    separation(read("down"), read("down-right"), f"{name} map", 550, 430, 170, 110, 12, 16)
+    # The brow stays in view if the helmet turns along, but not otherwise.
+    brow = [read(pose)[:40, 200:1000] for pose in ("left", "side", "back")]
+    moved = max(np.abs(brow[0] - other).mean() for other in brow[1:])
+    if (moved < 1) != (style == "on head"):
+        raise SystemExit(f"{name}: wrong movement of the helmet ({moved:.1f})")
+    # Look at the lowest button. The cursor and the button have to be visible.
+    patch = read("view")[455:505, 600:690]
+    blue = (patch[:, :, 2] > 100) & (patch[:, :, 0] < 60) & (patch[:, :, 1] < 60)
+    red = (patch[:, :, 0] > 150) & (patch[:, :, 1] < 90) & (patch[:, :, 2] < 90)
+    # The arms of the crosshair reach beyond the button.
+    height = np.ptp(np.where(red)[0]) if red.any() else 0
+    if blue.sum() < 200 or height < 15:
+        raise SystemExit(f"{name}: VIEW button {blue.sum()} pixels, cursor {height} high")
+    print(f"ok: {name}, floating screens and pointer")
+
+
+def check(work, suit, helmets):
+    read = read_from(work)
     left, right = read("left"), read("right")
     for patch in [
         ("sight", 600, 465, 80, 70, 2, 5),
@@ -201,27 +243,39 @@ def main():
     increase = "\n".join(f"{34800+i*180} pad 14" for i in range(10))
     shrink = "\n".join(f"{39000+i*180} pad 13" for i in range(5))
 
-    def play(suit, offset, work):
+    def play(suit, offset, work, style=0):
         path = pathlib.Path(work) / "cockpit.txt"
         outfit = choose_suit.format(offset=offset) if offset else "24000 move 0 -15"
         script = mission + displays + (exercise if not offset else "30100 quit\n")
+        if style:
+            script = mission + helmet
+            (work / "settings.conf").write_text(f"suit-style = {style}\n")
         path.write_text(script.format(work=work, outfit=outfit, increase=increase,
-                                      shrink=shrink))
+                                      shrink=shrink, view=view[suit]))
         subprocess.run([args.program, "--headless", "--vr", "--saves", work,
                         "--config-dir", work, "--script", path, args.game], check=True,
                        timeout=180)
 
     suits = {"standard": 0, "scout": 14, "heavy": 28}
+    # Right and up to the VIEW button, in degrees
+    view = {"standard": "-28 -37", "scout": "-26 -37", "heavy": "-23 -38"}
+    styles = {"helmet": 1, "on head": 2}
     helmets = {}
-    with tempfile.TemporaryDirectory() as root, concurrent.futures.ThreadPoolExecutor() as pool:
+    with tempfile.TemporaryDirectory() as root, concurrent.futures.ThreadPoolExecutor(6) as pool:
         work = {suit: pathlib.Path(root) / suit for suit in suits}
-        for path in work.values():
+        worn = {(suit, style): pathlib.Path(root) / f"{suit}-{style.replace(' ', '-')}"
+                for suit in suits for style in styles}
+        for path in [*work.values(), *worn.values()]:
             path.mkdir()
         runs = [pool.submit(play, suit, suits[suit], work[suit]) for suit in suits]
+        runs += [pool.submit(play, suit, suits[suit], path, styles[style])
+                 for (suit, style), path in worn.items()]
         for run in runs:
             run.result()
         for suit in suits:
             check(work[suit], suit, helmets)
+        for (suit, style), path in worn.items():
+            check_helmet(path, suit, style)
 
 
 if __name__ == "__main__":

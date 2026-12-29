@@ -10,19 +10,30 @@ typedef struct {
     float left, right, bottom, top; // Tangents
 } Eye;
 
+typedef enum {
+    STYLE_COCKPIT, // Room to look around, with solid instruments
+    STYLE_HELMET,  // Close to the head, but it faces the front of the suit
+    STYLE_HEAD     // The same turns with the head
+} SuitStyle;
+
+typedef struct {
+    float world, cockpit; // Sizes. A helmet has its own.
+    SuitStyle style;
+} Suit;
+
 /* The midpoint and common orientation, including canted displays. */
 Eye stereo_head(const Eye eyes[2]);
 /* Take the newest frame, and tell the game what the head can see. */
 void stereo_update(Capture *c, const Eye eyes[2], const Eye *head);
-/* Into the current framebuffer, with the sizes of the world and the cockpit */
-void stereo_draw(Capture *c, const Eye *eye, int width, int height, float scale, float cockpit);
+/* Into the current framebuffer */
+void stereo_draw(Capture *c, const Eye *eye, int width, int height, const Suit *suit);
 /* The port menu on a fixed screen in the room. */
 void stereo_overlay(const Eye *eye, GLuint texture, float aspect);
 /* From the eye image to the port menu, as fractions from the top left. */
 bool stereo_overlay_point(const Eye *eye, float aspect, float *x, float *y);
 /* Map a ray through an instrument or the sight back to the original picture,
    as fractions from the top left. */
-bool stereo_point(const float origin[3], const float direction[3], float cockpit, float *x,
+bool stereo_point(const float origin[3], const float direction[3], const Suit *suit, float *x,
                   float *y);
 /* For headless scripts. Prepare the left (-1) or right (+1) eye at the last look. */
 Eye stereo_preview(Capture *c, int side);

@@ -540,7 +540,8 @@ static bool hit(const Input *input, const Eye *pose, float *x, float *y)
 {
     const float *back = pose->axes[2];
     const float direction[3] = {-back[0], -back[1], -back[2]};
-    return stereo_point(pose->position, direction, input->menu.settings[COCKPIT] / 100.f, x, y);
+    Suit suit = menu_suit(&input->menu);
+    return stereo_point(pose->position, direction, &suit, x, y);
 }
 
 void vr_head_pointer(Input *input, const Eye *head)
@@ -677,8 +678,8 @@ static bool draw_eye(const Surface *s, const Eye *eye)
         return false;
     glBindFramebuffer(GL_FRAMEBUFFER, s->samples);
     Menu *menu = &vr.input->menu;
-    stereo_draw(&vr.guest->capture, eye, s->width, s->height, menu->settings[SCALE] / 100.f,
-                menu->settings[COCKPIT] / 100.f);
+    Suit suit = menu_suit(menu);
+    stereo_draw(&vr.guest->capture, eye, s->width, s->height, &suit);
     if (s == &vr.surfaces[LEFT] && menu->open && menu->page == SAVE && !menu->pictured) {
         copy(s->samples, s->joined, s);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, s->joined);

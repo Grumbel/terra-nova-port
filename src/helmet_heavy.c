@@ -1,5 +1,6 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
 #include "helmet.h"
+#include <stdlib.h>
 
 /* Thick green castings and a narrow brass seal around the Heavy visor. */
 enum {
@@ -214,6 +215,66 @@ static void shell(const Instrument *m)
     seat();
 }
 
+/* The tall cowl of the Heavy suit: a deep, squared opening behind thick
+   plate, a wide ringed collar and one camera at the temple. */
+static void worn(void)
+{
+    enum { LINING = 0x4c5148 };
+    static const Ring rings[] = {
+        {182, 244, 122, 190, 4},    {168, 232, 114, 177, 4},     {158, 234, 116, 179, 4},
+        {112, 240, 130, 190, 4},    {84, 234, 136, 192, 3.4f},   {10, 214, 152, 192, 2.8f},
+        {-70, 200, 164, 194, 2.5f}, {-150, 164, 150, 172, 2.4f}, {-210, 104, 100, 112, 2.3f},
+        {-234, 0, 0, 0, 2},
+    };
+    static const unsigned colors[] = {ENAMEL, BRONZE, FOREST, ENAMEL, SEAL, SEAL, SEAL, SEAL, SEAL};
+    loft(rings, colors, SDL_arraysize(colors));
+    // Few, heavy braces hold the plate around the opening.
+    static const float braces[] = {0, 24, 60, 90, 120, 156, 180, 204, 238, 302, 336};
+    for (unsigned i = 0; i < SDL_arraysize(braces); i++) {
+        Plane p = between(rings[2], rings[3], braces[i]);
+        plate(p, 0, 0, 46, 48, 10, 22, 9, 5, ENAMEL);
+        plate(p, 0, 0, 28, 30, 13, 8, 6, 3, FOREST);
+        plate(p, 0, 0, 12, 12, 16, 6, 4, 2, EDGE);
+    }
+    Plane chin = between(rings[3], rings[4], 270);
+    plate(chin, 0, 0, 150, 24, 8, 18, 8, 4, EDGE);
+    for (int i = -3; i <= 3; i++)
+        plate(chin, i * 18, 0, 11, 12, 11, 8, 3, 2, abs(i) == 3 ? LAMP : YELLOW);
+
+    Plane camera = between(rings[4], rings[5], 152);
+    arc(camera, 27, 27, 0, 360, 16, 24, 32, 5, EDGE);
+    arc(camera, 17, 17, 0, 360, 10, 16, 18, 3, SEAL);
+    plate(camera, 0, 0, 34, 34, 12, 10, 10, 5, OPTIC);
+
+    for (int i = 0; i < 360; i += 20) {
+        if (i < 180 && i != 140 && i != 160)
+            pads(rings[4], rings[5], i, i, 20, 62, 62, 12, 14, LINING);
+        if (i <= 180)
+            pads(rings[5], rings[6], i, i, 20, 64, 70, 14, 16, FRAME);
+        if (i <= 180)
+            pads(rings[6], rings[7], i, i, 20, 56, 74, 14, 16, LINING);
+        pads(rings[7], rings[8], i, i, 20, 36, 60, 12, 12, FRAME);
+    }
+    Plane rest = plane((Vec){0, -6, -222}, 180, 0);
+    plate(rest, 0, 0, 176, 168, 14, 24, 30, 9, ENAMEL);
+    plate(rest, 0, 0, 144, 136, 20, 14, 24, 5, SEAL);
+    for (int i = -1; i <= 1; i += 2)
+        for (int j = -1; j <= 1; j += 2)
+            plate(rest, i * 33, j * 31, 60, 56, 36, 22, 14, 9, LINING);
+    // Rings of the collar, below the ears
+    for (int i = 4; i < 7; i++)
+        for (int j = 0; j < 3; j++) {
+            const Ring *a = &rings[i], *b = a + 1;
+            float t = (j + 0.5f) / 3;
+            Ring at = {a->z + (b->z - a->z) * t, a->width + (b->width - a->width) * t,
+                       a->up + (b->up - a->up) * t, a->down + (b->down - a->down) * t, a->corner};
+            Ring front = at, rear = at;
+            front.z += 9;
+            rear.z -= 9;
+            pads(front, rear, 194, 346, 8, 42, 17, 9, 5, j % 2 ? FRAME : RUBBER);
+        }
+}
+
 const Helmet heavy_helmet = {
     .mounts =
         {
@@ -228,4 +289,27 @@ const Helmet heavy_helmet = {
     .trim = ENAMEL,
     .shell = shell,
     .housing = housing,
+    .worn = worn,
+    .glow = 0xe9ae37,
+    .pieces =
+        {
+            // Compass and gauges with the buttons below, then squad, map and weapons
+            {26, 1, 293, 13},
+            {65, 13, 250, 21},
+            {17, 14, 66, 31},
+            {254, 14, 303, 31},
+            {145, 112, 175, 127},
+            {62, 124, 87, 133},
+            {25, 128, 55, 136},
+            {16, 137, 101, 190},
+            {4, 155, 17, 170},
+            {4, 176, 17, 189},
+            {28, 190, 103, 199},
+            {116, 131, 204, 187},
+            {111, 187, 209, 200},
+            {219, 122, 260, 130},
+            {266, 123, 291, 133},
+            {215, 131, 300, 189},
+            {216, 189, 275, 200},
+        },
 };

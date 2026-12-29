@@ -243,6 +243,21 @@ can focus on the text.
   separately at the current head hit. Its position can then change
   between game frames on the sight, instrument faces and menu screen.
   The game still chooses the cursor shape and handles targeting.
+- The two helmet styles draw other parts of the same mesh: a shell in real
+  size (`worn` in each `helmet_*.c`) and the floating screens. The movies
+  `SNNNA`, `SNNSA` and `SNNHA.SMK` show the helmets of the Standard, Scout
+  and Heavy suit from outside: the first has a T-shaped sensor, the second
+  goggles and a breathing mask, the third a cowl with a camera.
+- The helmet and its screens move along with the middle of the eyes, or
+  leaning would lead through the shell. The shell takes its direction from
+  the suit or the head. The screens always take it from the suit, as a
+  screen that turns with the head could not be looked at.
+- The screens are 2.5 m away with the same angle for every pixel. `pieces`
+  lists the parts of the panel that they show, without the painted metal.
+  The opening of each helmet leaves all of them visible to both eyes, so
+  check the lowest buttons after changing the first rings or the screens.
+  Pointing works on the whole instrument, including the gaps, where only
+  the cursor is drawn.
 - The sight stays 10 m away at the angular size of the original view.
   Changing suits rebuilds the mesh for the new view centre and pixel
   size. The weapon indicator and upper controls sit higher in the
@@ -261,7 +276,7 @@ mouse on each eye capture. Two poses at the same script time exercise
 cursor movement without advancing the game.
 Run `python3 tests/cockpit.py PROGRAM GAME-DIRECTORY`
 in the development shell to check separation in all three suits, cameras,
-aim, the menu and both size settings.
+aim, the menu, both size settings and the helmet styles.
 
 ## Checked
 

@@ -116,6 +116,11 @@ static void check_menu(Input *in)
     tap(in, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
     assert(m->settings[SCALE] == 110);
     tap(in, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    tap(in, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    assert(menu_suit(m).style == STYLE_HELMET);
+    tap(in, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    assert(menu_suit(m).style == STYLE_HEAD);
+    tap(in, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
     tap(in, SDL_GAMEPAD_BUTTON_DPAD_LEFT);
     assert(m->settings[COCKPIT] == 90);
     tap(in, SDL_GAMEPAD_BUTTON_GUIDE);
@@ -211,7 +216,10 @@ static void check_head(void)
     // Lean right and up. The centre of the room's menu moves left and down.
     Eye eye = {.position = {.3f, .15f, 0},
                .axes = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}},
-               .left = -1, .right = 1, .bottom = -1, .top = 1};
+               .left = -1,
+               .right = 1,
+               .bottom = -1,
+               .top = 1};
     float x = .4f, y = .55f;
     assert(stereo_overlay_point(&eye, 4.f / 3, &x, &y));
     assert(SDL_fabsf(x - .5f) < .00001f && SDL_fabsf(y - .5f) < .00001f);

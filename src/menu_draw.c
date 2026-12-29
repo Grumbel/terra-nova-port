@@ -70,6 +70,7 @@ static const char *const labels[] = {
     [CURSOR] = "Cursor speed",
     [POINTER] = "Aim with",
     [SCALE] = "World size",
+    [STYLE] = "Suit style",
     [COCKPIT] = "Cockpit size",
     [TOPIC] = "Topic",
 };
@@ -81,7 +82,7 @@ static const char *const hints[][2] = {
     [GRAPHICS] = {"Choose the original or", "enhanced 3D view."},
     [SOUND] = {"Set music and effects", "volume separately."},
     [CONTROLS] = {"Adjust both sticks and", "the speed of the cursor."},
-    [HEADSET] = {"Adjust aim and the size", "of world and cockpit."},
+    [HEADSET] = {"Adjust aim, the style of", "the suit and sizes."},
     [OPTIONS] = {"Send O to open or close", "the game's own options."},
     [HELP] = {"Keys, squad orders,", "displays and saving."},
     [QUIT] = {"Exit to the desktop.", "Unsaved progress is lost."},
@@ -92,7 +93,8 @@ static const char *const hints[][2] = {
     [TURN] = {"Horizontal response of", "the right stick."},
     [CURSOR] = {"100% moves one screen", "width per second."},
     [SCALE] = {"100% is six metres per", "terrain cell."},
-    [COCKPIT] = {"Lower values fit more", "like a helmet."},
+    [STYLE] = {"The helmet faces ahead", "or turns with your head."},
+    [COCKPIT] = {"Has no effect on the two", "helmet styles."},
     [POINTER] = {"Manual uses the mouse", "or gamepad to aim."},
     [RECENTER] = {"Face forward, then", "select to set the center."},
     [RESET] = {"Restore the four gamepad", "settings above."},
@@ -256,6 +258,7 @@ static void legend(SDL_Renderer *r, SDL_Gamepad *pad, int x, const char *title,
 static void value_text(Input *in, MenuItem item, char out[24])
 {
     static const char *const pointer[] = {"Head", "Right hand", "Manual"};
+    static const char *const style[] = {"Cockpit", "Helmet", "On head"};
     static const char *const pitch[] = {"Inverted", "Off", "Normal"};
     if (item == TOPIC) {
         snprintf(out, 24, "< %s >", help[in->menu.topic].title);
@@ -277,6 +280,9 @@ static void value_text(Input *in, MenuItem item, char out[24])
         break;
     case PITCH:
         label = pitch[value + 1];
+        break;
+    case STYLE:
+        label = style[value];
         break;
     case POINTER:
         label = pointer[value];

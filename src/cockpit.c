@@ -76,25 +76,32 @@ Plane detail(Plane p, float x, float y, float degrees)
 
 typedef struct {
     Vec position, color;
-    float u, v; // u < 0 for painted faces
+    float u, v; // u is -1 for painted faces, -2 for glowing lines, and 2 more for gaps
 } Vertex;
 
 static struct {
     GLuint program, array, buffer;
     Vertex *vertices;
-    int count, sight; // The vertices of the sight come first.
+    // Each part ends where the next one starts: sight, cockpit, helmet, screens.
+    int count, sight, cockpit, worn;
+    Instrument screens[INSTRUMENTS];
     const Helmet *helmet;
     bool ready;
 } mesh;
 
-bool cockpit_point(const float origin[3], const float direction[3], float size, float *x, float *y)
+bool cockpit_point(const float origin[3], const float direction[3], const float head[3],
+                   const Suit *suit, float *x, float *y)
 {
-    float k = 1000 / size;
+    bool cockpit = suit->style == STYLE_COCKPIT;
+    const Instrument *mounts = cockpit ? mesh.helmet->mounts : mesh.screens;
+    float k = 1000 / (cockpit ? suit->cockpit : 1);
     Vec o = {k * origin[0], k * origin[1], k * origin[2]};
+    if (!cockpit)
+        o = add(o, -k, (Vec){head[0], head[1], head[2]});
     Vec ray = {direction[0], direction[1], direction[2]};
     float nearest = INFINITY;
     for (unsigned i = 0; i < INSTRUMENTS; i++) {
-        const Instrument *d = &mesh.helmet->mounts[i];
+        const Instrument *d = &mounts[i];
         Plane p = instrument_plane(d);
         Vec from = add(o, -1, p.center);
         float slope = dot(ray, p.normal);
@@ -315,6 +322,138 @@ static void cap(int side)
             bolt(p, i * 307, j * 307, 10);
 }
 
+static Vec on_ring(Ring r, float degrees)
+{
+    float a = degrees * SDL_PI_F / 180, c = cosf(a), s = sinf(a), e = 2 / r.corner;
+    return (Vec){copysignf(r.width * powf(fabsf(c), e), c),
+                 copysignf((s > 0 ? r.up : r.down) * powf(fabsf(s), e), s), r.z};
+}
+
+void loft(const Ring *rings, const unsigned *colors, int bands)
+{
+    enum { STEPS = 96 };
+    for (int i = 0; i < bands * STEPS; i++) {
+        Ring a = rings[i / STEPS], b = rings[i / STEPS + 1];
+        Vec color = color_of(colors[i / STEPS]);
+        float from = 360.f * (i % STEPS) / STEPS, to = 360.f * (i % STEPS + 1) / STEPS;
+        quad((Vertex){on_ring(a, from), color, -1, 0}, (Vertex){on_ring(a, to), color, -1, 0},
+             (Vertex){on_ring(b, to), color, -1, 0}, (Vertex){on_ring(b, from), color, -1, 0});
+    }
+}
+
+static Vec unit(Vec v)
+{
+    Vec zero = {0};
+    return add(zero, 1 / sqrtf(dot(v, v)), v);
+}
+
+Plane between(Ring a, Ring b, float degrees)
+{
+    Vec front = on_ring(a, degrees), rear = on_ring(b, degrees), zero = {0};
+    Vec x = unit(add(add(on_ring(a, degrees + 2), 1, on_ring(b, degrees + 2)), -1,
+                     add(on_ring(a, degrees - 2), 1, on_ring(b, degrees - 2))));
+    Vec y = add(rear, -1, front);
+    y = unit(add(y, -dot(x, y), x));
+    Vec n = {x.y * y.z - x.z * y.y, x.z * y.x - x.x * y.z, x.x * y.y - x.y * y.x};
+    Vec center = add(add(zero, 0.5f, front), 0.5f, rear);
+    return (Plane){center, x, y, dot(n, center) > 0 ? add(zero, -1, n) : n};
+}
+
+void pads(Ring a, Ring b, float start, float end, float step, float width, float height,
+          float front, float cut, unsigned rgb)
+{
+    for (float angle = start; angle <= end; angle += step)
+        plate(between(a, b, angle), 0, 0, width, height, front, front + 6, cut, cut / 2, rgb);
+}
+
+/* The screens float 2.5 m away, where both eyes meet without effort. A pixel
+   covers the same angle on all of them. The lower ones stay below the sight. */
+static void place_screens(void)
+{
+    static const struct {
+        float yaw, pitch;
+    } at[INSTRUMENTS] = {[BROW] = {0, 25},          [ZOOM] = {0, 25},    [TARGET] = {0, 25},
+                         [WEAPON] = {0, -29.5f},    [MAP] = {0, -29.5f}, [COMM] = {-26.5f, -29.5f},
+                         [STATUS] = {26.5f, -29.5f}};
+    const float distance = 2500, across = 9.4f, down = across * 1.2f;
+    for (int i = 0; i < INSTRUMENTS; i++) {
+        const Instrument *from = &mesh.helmet->mounts[i];
+        // These share the plane of the instrument next to them.
+        const Instrument *base = i == ZOOM || i == TARGET ? &mesh.helmet->mounts[BROW]
+                                 : i == WEAPON            ? &mesh.helmet->mounts[MAP]
+                                                          : from;
+        float a = at[i].yaw * SDL_PI_F / 180, b = at[i].pitch * SDL_PI_F / 180;
+        Vec center = {distance * sinf(a) * cosf(b), distance * sinf(b),
+                      distance * cosf(a) * cosf(b)};
+        Plane p = plane(center, at[i].yaw, -at[i].pitch);
+        float x = (from->left + from->right - base->left - base->right) / 2.f;
+        float y = (from->top + from->bottom - base->top - base->bottom) / 2.f;
+        Instrument *to = &mesh.screens[i];
+        *to = *from;
+        to->center = point(p, x * across, -y * down, 0);
+        to->yaw = at[i].yaw;
+        to->tilt = -at[i].pitch;
+        to->width = (from->right - from->left) * across;
+        to->height = (from->bottom - from->top) * down;
+    }
+}
+
+/* From the panel to a screen */
+static Vec on_screen(const Instrument *d, float x, float y)
+{
+    return point(instrument_plane(d), ((x - d->left) / (d->right - d->left) - 0.5f) * d->width,
+                 (0.5f - (y - d->top) / (d->bottom - d->top)) * d->height, 0);
+}
+
+static void line(const Instrument *d, float left, float top, float right, float bottom)
+{
+    Vec color = color_of(mesh.helmet->glow);
+    quad((Vertex){on_screen(d, left, top), color, -2, 0},
+         (Vertex){on_screen(d, right, top), color, -2, 0},
+         (Vertex){on_screen(d, right, bottom), color, -2, 0},
+         (Vertex){on_screen(d, left, bottom), color, -2, 0});
+}
+
+/* Brackets just outside the corners of the large screens */
+static void brackets(const Instrument *d, const Piece *s)
+{
+    const float gap = 1.2f, thick = 0.6f, length = 9;
+    for (int i = 0; i < 2; i++)
+        for (int j = 0; j < 2; j++) {
+            float x = i ? s->right + gap : s->left - gap, y = j ? s->bottom + gap : s->top - gap;
+            float in = i ? -length : length, out = j ? -length : length;
+            line(d, fminf(x, x + in), y - thick / 2, fmaxf(x, x + in), y + thick / 2);
+            line(d, x - thick / 2, fminf(y, y + out), x + thick / 2, fmaxf(y, y + out));
+        }
+}
+
+static void screens(void)
+{
+    place_screens();
+    for (int i = 0; i < INSTRUMENTS; i++) {
+        const Instrument *d = &mesh.screens[i];
+        // The cursor may cross the gaps between the pieces.
+        const float gap = 2 * 320;
+        quad(pixel(on_screen(d, d->left, d->top), d->left + gap, d->top),
+             pixel(on_screen(d, d->right, d->top), d->right + gap, d->top),
+             pixel(on_screen(d, d->right, d->bottom), d->right + gap, d->bottom),
+             pixel(on_screen(d, d->left, d->bottom), d->left + gap, d->bottom));
+        for (const Piece *s = mesh.helmet->pieces; s->right; s++) {
+            // A piece may continue on the next screen, such as the zoom buttons.
+            int left = SDL_max(s->left, d->left), right = SDL_min(s->right, d->right);
+            int top = SDL_max(s->top, d->top), bottom = SDL_min(s->bottom, d->bottom);
+            if (left >= right || top >= bottom)
+                continue;
+            quad(pixel(on_screen(d, left, top), left, top),
+                 pixel(on_screen(d, right, top), right, top),
+                 pixel(on_screen(d, right, bottom), right, bottom),
+                 pixel(on_screen(d, left, bottom), left, bottom));
+            if (bottom - top > 40)
+                brackets(d, s);
+        }
+    }
+}
+
 /* A corrugated line runs up each exchanger. Sweep the rings normal
    to an elliptical bend so the ends go back into the fittings. */
 void hose(Plane p, float x)
@@ -369,8 +508,29 @@ static const char fragment[] =
     "in vec2 at;\n"
     "out vec4 result;\n"
     "uniform vec3 origin;\n"
+    "uniform float detail;\n" // Finer in a close helmet
+    "uniform bool screens;\n"
     "void main() {\n"
-    "    if (at.x >= 0.0) { result = panel_pixel(at); return; }\n"
+    "    if (at.x < -1.5) { result = vec4(base, 1.0) * 0.8; return; }\n"
+    "    if (at.x > 1.5) {\n" // Only the cursor
+    "        vec2 uv = at - vec2(2.0, 0.0);\n"
+    "        result = panel_pixel(uv);\n"
+    "        if (distance(result, texture(panel, uv)) < 0.02) discard;\n"
+    "        return;\n"
+    "    }\n"
+    "    if (at.x >= 0.0) {\n"
+    "        result = panel_pixel(at);\n"
+    "        if (!screens) return;\n"
+    // Dark parts let some of the world through. Lines fade out before they
+    // get too thin to draw.
+    "        float bright = max(result.r, max(result.g, result.b));\n"
+    "        float row = at.y * 400.0;\n"
+    "        float lines = 0.07 * (1.0 - smoothstep(0.2, 0.5, fwidth(row)));\n"
+    "        float solid = mix(0.76, 0.96, smoothstep(0.03, 0.35, bright));\n"
+    "        solid *= 1.0 - lines * (0.5 + 0.5 * cos(6.2832 * row));\n"
+    "        result = result * solid + vec4(0.01, 0.035, 0.045, 0.0) * result.a;\n"
+    "        return;\n"
+    "    }\n"
     "    vec3 n = normalize(cross(dFdx(local), dFdy(local)));\n"
     "    vec3 v = normalize(origin - local * 0.001);\n"
     "    if (dot(n,v) < 0.0) n = -n;\n"
@@ -379,8 +539,9 @@ static const char fragment[] =
     "    float rim = pow(1.0 - clamp(dot(v,n),0.0,1.0),3.0);\n"
     "    vec3 rgb = base * (0.65 + 0.9*max(dot(light,n),0.0));\n"
     "    rgb += vec3(0.7,0.87,1.0) * (shine * 0.3 + rim * 0.15);\n"
-    "    float grain = fract(52.982 * fract(dot(floor(local * 0.36),vec3(0.067,0.0058,0.39))));\n"
-    "    float shade = smoothstep(0.34,1.0,local.z*0.001);\n"
+    "    float grain = fract(52.982 * fract(dot(floor(local * 0.36 * "
+    "detail),vec3(0.067,0.0058,0.39))));\n"
+    "    float shade = smoothstep(0.34,1.0,local.z*0.001*detail);\n"
     "    rgb *= (0.62 + 0.38*shade) * (0.91 + 0.18*grain);\n"
     "    rgb += base * 0.3 * max(0.0,dot(n,normalize(vec3(0.55,0.12,-0.6))));\n"
     "    if (max(base.r, base.b) > 0.99) rgb = base;\n"
@@ -399,6 +560,10 @@ static void build(const Scene *s, float distance, float pixel, float aspect)
     mesh.helmet->shell(mesh.helmet->mounts);
     for (unsigned i = 0; i < INSTRUMENTS; i++)
         display(i);
+    mesh.cockpit = mesh.count;
+    mesh.helmet->worn();
+    mesh.worn = mesh.count;
+    screens();
 }
 
 bool cockpit_prepare(const Frame *frame, float distance, float pixel, float aspect)
@@ -451,21 +616,59 @@ void cockpit_quit(void)
     memset(&mesh, 0, sizeof mesh);
 }
 
-void cockpit_draw(const Eye *eye, const float window[4], GLuint panel, float size)
+static void draw_part(const Eye *eye, float size, GLuint panel, int first, int end)
+{
+    const float *e = eye->position;
+    GLuint p = mesh.program;
+    glUniformMatrix3fv(glGetUniformLocation(p, "axes"), 1, GL_FALSE, eye->axes[0]);
+    // Moving the eye instead of the cockpit also scales the near plane.
+    glUniform3f(glGetUniformLocation(p, "origin"), e[0] / size, e[1] / size, e[2] / size);
+    render_draw_panel(p, panel, GL_TRIANGLES, first, end - first);
+}
+
+/* The eye as the head sees it, with z forward like the suit */
+static Eye in_head(const Eye *eye, const Eye *head)
+{
+    Eye out = *eye;
+    for (int i = 0; i < 3; i++) {
+        float sign = i == 2 ? -1 : 1;
+        out.position[i] = 0;
+        for (int j = 0; j < 3; j++) {
+            out.position[i] += sign * (eye->position[j] - head->position[j]) * head->axes[i][j];
+            out.axes[j][i] = 0;
+            for (int k = 0; k < 3; k++)
+                out.axes[j][i] += sign * eye->axes[j][k] * head->axes[i][k];
+        }
+    }
+    return out;
+}
+
+void cockpit_draw(const Eye *eye, const Eye *head, const float window[4], GLuint panel,
+                  const Suit *suit)
 {
     GLuint p = mesh.program;
     glUseProgram(p);
-    glUniformMatrix3fv(glGetUniformLocation(p, "axes"), 1, GL_FALSE, eye->axes[0]);
     glUniform4fv(glGetUniformLocation(p, "window"), 1, window);
+    GLint detail = glGetUniformLocation(p, "detail"), floating = glGetUniformLocation(p, "screens");
+    glUniform1f(detail, 1);
+    glUniform1i(floating, false);
     glBindVertexArray(mesh.array);
     glClear(GL_DEPTH_BUFFER_BIT);
     glEnable(GL_DEPTH_TEST);
-    GLint origin = glGetUniformLocation(p, "origin");
-    const float *e = eye->position;
-    glUniform3fv(origin, 1, e);
-    render_draw_panel(p, panel, GL_TRIANGLES, 0, mesh.sight);
-    // Moving the eye instead of the helmet also scales the near plane.
-    glUniform3f(origin, e[0] / size, e[1] / size, e[2] / size);
-    render_draw_panel(p, panel, GL_TRIANGLES, mesh.sight, mesh.count - mesh.sight);
+    draw_part(eye, 1, panel, 0, mesh.sight);
+    if (suit->style == STYLE_COCKPIT)
+        draw_part(eye, suit->cockpit, panel, mesh.sight, mesh.cockpit);
+    else {
+        // The helmet travels with the head. Its neck may not turn, though.
+        Eye worn = *eye, turned = in_head(eye, head);
+        for (int i = 0; i < 3; i++)
+            worn.position[i] -= head->position[i];
+        // The sight is behind the helmet and the screens, whatever its depth.
+        glClear(GL_DEPTH_BUFFER_BIT);
+        glUniform1f(detail, 6);
+        draw_part(suit->style == STYLE_HEAD ? &turned : &worn, 1, panel, mesh.cockpit, mesh.worn);
+        glUniform1i(floating, true);
+        draw_part(&worn, 1, panel, mesh.worn, mesh.count);
+    }
     glDisable(GL_DEPTH_TEST);
 }

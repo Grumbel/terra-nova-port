@@ -222,6 +222,59 @@ static void shell(const Instrument *instruments)
     }
 }
 
+/* The helmet of the suit-up movies: a slotted rim under a broad brow with the
+   blue sensor, quilted lining, and an optic over each ear. */
+static void worn(void)
+{
+    enum { LINING = 0x6e3f36 }; // Like the cap of the pilot
+    static const Ring rings[] = {
+        {150, 204, 101, 164, 3.4f}, {137, 196, 96, 153, 3.4f},   {128, 198, 98, 155, 3.4f},
+        {92, 216, 118, 170, 3},     {70, 213, 122, 172, 2.8f},   {10, 198, 134, 174, 2.4f},
+        {-60, 182, 140, 172, 2.2f}, {-130, 152, 126, 156, 2.2f}, {-185, 96, 84, 104, 2.2f},
+        {-206, 0, 0, 0, 2},
+    };
+    static const unsigned colors[] = {STEEL, STEEL, SEAL, ARMOUR, SEAL, SEAL, SEAL, SEAL, SEAL};
+    loft(rings, colors, SDL_arraysize(colors));
+    // Radial slots on both sides of the rim, as painted
+    for (int side = 0; side < 2; side++)
+        pads(rings[2], rings[3], side * 180 - 54, side * 180 + 54, 9, 24, 36, 6, 4, FRAME);
+    pads(rings[2], rings[3], 72, 108, 6, 15, 34, 5, 4, RUBBER);
+    pads(rings[2], rings[3], 246, 294, 6, 17, 34, 5, 4, RUBBER);
+    // The crossbar of the sensor lights the brow, and its stem the chin.
+    Plane brow = between(rings[3], rings[4], 90), chin = between(rings[3], rings[4], 270);
+    plate(brow, 0, 0, 190, 20, 5, 14, 6, 3, PAINT);
+    plate(brow, 0, 0, 158, 7, 8, 6, 3, 1, OPTIC);
+    plate(chin, 0, 4, 58, 34, 6, 18, 8, 3, PAINT);
+    plate(chin, 0, 4, 8, 26, 9, 6, 3, 1, OPTIC);
+    for (int i = 0; i < 4; i++) {
+        Plane latch = between(rings[2], rings[4], (int[]){36, 144, 218, 322}[i]);
+        plate(latch, 0, 0, 40, 52, 11, 16, 8, 4, PAINT);
+        plate(latch, 0, 0, 22, 9, 14, 6, 3, 2, BRASS);
+    }
+    // Quilted lining, open around the ears
+    for (int i = 0; i < 360; i += 15) {
+        bool ear = i % 180 < 30 || i % 180 > 150;
+        if (!ear)
+            pads(rings[4], rings[5], i, i, 15, 42, 52, 9, 12, LINING);
+        if (!ear)
+            pads(rings[5], rings[6], i + 7.5f, i + 7.5f, 15, 42, 62, 10, 13, FRAME);
+        pads(rings[6], rings[7], i, i, 15, 36, 66, 10, 12, LINING);
+        pads(rings[7], rings[8], i + 7.5f, i + 7.5f, 15, 25, 58, 9, 9, FRAME);
+    }
+    Plane rest = plane((Vec){0, -8, -194}, 180, 0);
+    plate(rest, 0, 0, 150, 142, 14, 22, 34, 8, ARMOUR);
+    plate(rest, 0, 0, 122, 116, 22, 14, 28, 5, SEAL);
+    for (int i = -2; i <= 2; i++)
+        plate(rest, 0, i * 22, 104 - 5 * i * i, 18, 32, 14, 7, 5, LINING);
+    for (int i = 0; i < 2; i++) {
+        Plane ear = between(rings[4], rings[6], i * 180);
+        arc(ear, 40, 40, 0, 360, 22, 16, 22, 5, PAINT);
+        arc(ear, 25, 25, 0, 360, 15, 10, 14, 3, SEAL);
+        arc(ear, 13, 13, 0, 360, 12, 12, 12, 3, STEEL);
+        plate(ear, 0, 0, 25, 25, 10, 8, 7, 3, OPTIC);
+    }
+}
+
 const Helmet standard_helmet = {
     .mounts =
         {
@@ -236,4 +289,27 @@ const Helmet standard_helmet = {
     .trim = ARMOUR,
     .shell = shell,
     .housing = housing,
+    .worn = worn,
+    .glow = 0x4fe0a8,
+    .pieces =
+        {
+            // Compass and gauges with the buttons below, then squad, map and weapons
+            {26, 1, 293, 13},
+            {65, 13, 250, 21},
+            {17, 14, 66, 31},
+            {254, 14, 303, 31},
+            {145, 112, 175, 127},
+            {9, 123, 33, 132},
+            {34, 127, 97, 135},
+            {27, 135, 111, 189},
+            {15, 156, 27, 170},
+            {15, 178, 27, 191},
+            {35, 189, 84, 197},
+            {116, 129, 204, 185},
+            {111, 186, 209, 200},
+            {222, 127, 284, 135},
+            {286, 123, 312, 132},
+            {209, 135, 293, 189},
+            {227, 189, 278, 197},
+        },
 };

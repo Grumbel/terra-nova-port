@@ -1,5 +1,6 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
 #pragma once
+#include <SDL3/SDL_stdinc.h>
 
 /* Helmet construction in millimetres. Positive z points through the visor.
    A plane's normal points towards the pilot. */
@@ -19,11 +20,20 @@ typedef struct {
 } Instrument;
 
 enum { BROW, ZOOM, TARGET, WEAPON, MAP, COMM, STATUS, INSTRUMENTS };
+/* Part of the panel that a floating screen shows, without the painted metal. */
+typedef struct {
+    int left, top, right, bottom;
+} Piece;
+
 typedef struct {
     Instrument mounts[INSTRUMENTS];
     unsigned trim; // Crown and collar bands
     void (*shell)(const Instrument *mounts);
     void (*housing)(int index, Plane p, float width, float height);
+    /* The close helmet, in real size with the eyes at the origin */
+    void (*worn)(void);
+    unsigned glow;    // Frames of the floating screens
+    Piece pieces[24]; // Ends with an empty one
 } Helmet;
 
 extern const Helmet standard_helmet, scout_helmet, heavy_helmet;
@@ -49,5 +59,19 @@ void bolt(Plane p, float x, float y, float z);
 /* A bevelled band from the given inner radii outwards. Angles start at +x. */
 void arc(Plane p, float rx, float ry, float start, float end, float width, float front,
          float thickness, float bevel, unsigned rgb);
+/* A close helmet is a tube around the line of sight, made of rings from the
+   visor back. A ring has half its width, and its height above and below the
+   eyes. An ellipse has a corner of 2, and more is squarer. */
+typedef struct {
+    float z, width, up, down, corner;
+} Ring;
+/* One more ring than colors */
+void loft(const Ring *rings, const unsigned *colors, int bands);
+/* Halfway between two rings, facing the pilot. Degrees start at +x, x follows
+   the ring and y leads from a to b. */
+Plane between(Ring a, Ring b, float degrees);
+/* A row of pads or ribs, every step degrees */
+void pads(Ring a, Ring b, float start, float end, float step, float width, float height,
+          float front, float cut, unsigned rgb);
 void hose(Plane p, float x);
 void nameplate(Plane p);

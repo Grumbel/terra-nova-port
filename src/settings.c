@@ -19,6 +19,7 @@ static const struct {
     [CURSOR] = {"cursor-speed", 80, 10, 200, 10},
     [POINTER] = {"vr-pointer", POINTER_HEAD, POINTER_HEAD, POINTER_MANUAL, 1},
     [SCALE] = {"world-size", 100, 50, 300, 10},
+    [STYLE] = {"suit-style", STYLE_COCKPIT, STYLE_COCKPIT, STYLE_HEAD, 1},
     [COCKPIT] = {"cockpit-size", 100, 20, 150, 10},
 };
 
@@ -84,6 +85,12 @@ static bool save(const Menu *m)
     unlink(path);
     errno = error;
     return false;
+}
+
+Suit menu_suit(const Menu *m)
+{
+    const int *s = m->settings;
+    return (Suit){.world = s[SCALE] / 100.f, .cockpit = s[COCKPIT] / 100.f, .style = s[STYLE]};
 }
 
 /* Shortcuts and command-line overrides last only for this run. */

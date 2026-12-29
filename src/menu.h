@@ -17,6 +17,7 @@ typedef enum {
     CURSOR,
     POINTER,
     SCALE,
+    STYLE,
     COCKPIT,
     SETTING_COUNT,
     MAIN,
@@ -88,6 +89,7 @@ enum {
 };
 float menu_scale(int width, int height);
 bool menu_left_arrow(struct Input *in, MenuItem item, float x);
+Suit menu_suit(const Menu *m);
 int menu_value(struct Input *in, MenuItem item);
 void menu_change(struct Input *in, MenuItem item, int step);
 extern const int menu_topics;

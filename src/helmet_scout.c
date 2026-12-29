@@ -1,5 +1,6 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
 #include "helmet.h"
+#include <stdlib.h>
 
 /* The Scout's silver rim is carried on two swept supports. Blue vanes
    under the rim echo the vents either side of the painted visor. */
@@ -168,6 +169,60 @@ static void shell(const Instrument *m)
     seat();
 }
 
+/* The Scout wears goggles over a breathing mask: a smooth silver oval with
+   blue vanes, a bridge above the nose and a filter at each cheek. */
+static void worn(void)
+{
+    enum { OCHRE = 0x8a5a2c, CAMO = 0x3f5c3c, LINING = 0x4d5b61 };
+    static const Ring rings[] = {
+        {150, 220, 105, 171, 2.6f}, {140, 210, 98, 162, 2.6f},   {122, 214, 102, 165, 2.6f},
+        {104, 222, 114, 172, 2.5f}, {78, 222, 122, 174, 2.4f},   {10, 200, 134, 174, 2.2f},
+        {-60, 178, 138, 170, 2.1f}, {-130, 146, 122, 150, 2.1f}, {-180, 92, 82, 100, 2.1f},
+        {-200, 0, 0, 0, 2},
+    };
+    static const unsigned colors[] = {TITANIUM, ALLOY, TITANIUM, SEAL, CAMO,
+                                      SEAL,     SEAL,  SEAL,     SEAL};
+    loft(rings, colors, SDL_arraysize(colors));
+    for (int side = 0; side < 2; side++) {
+        // The vanes of the painting run up from the cheeks.
+        float cheek = side ? 212 : 292, ear = side * 180;
+        pads(rings[3], rings[4], cheek, cheek + 36, 6, 19, 25, 6, 4, COBALT);
+        pads(rings[3], rings[4], side ? 118 : 26, side ? 154 : 62, 6, 18, 18, 4, 3, JADE);
+        pads(rings[1], rings[2], ear - 8, ear + 8, 4, 9, 8, 3, 2, LIGHT);
+
+        Plane filter = between(rings[4], rings[5], side ? 224 : 316);
+        arc(filter, 25, 25, 0, 360, 11, 20, 26, 4, TITANIUM);
+        plate(filter, 0, 0, 48, 48, 10, 14, 14, 3, SEAL);
+        for (int i = -2; i <= 2; i++)
+            plate(filter, 0, i * 9, 42 - 4 * i * i, 5, 15, 8, 2, 1, FRAME);
+
+        Plane pod = between(rings[4], rings[6], ear);
+        arc(pod, 34, 34, 0, 360, 13, 15, 22, 4, ALLOY);
+        arc(pod, 20, 20, 0, 360, 14, 8, 14, 3, SEAL);
+        arc(pod, 12, 12, 0, 360, 5, 11, 9, 2, LIGHT);
+        plate(pod, 0, 0, 20, 20, 9, 8, 6, 3, COBALT);
+    }
+    Plane bridge = between(rings[1], rings[3], 90);
+    plate(bridge, 0, 0, 74, 40, 8, 16, 12, 4, ALLOY);
+    plate(bridge, 0, 2, 46, 7, 11, 6, 3, 1, LIGHT);
+    Plane rest = plane((Vec){0, -8, -190}, 180, 0);
+    arc(rest, 48, 58, 0, 360, 14, 18, 26, 5, TITANIUM);
+    for (int i = -1; i <= 1; i += 2)
+        for (int j = -2; j <= 2; j++)
+            plate(rest, i * 21, j * 20, 36 - 3 * abs(j), 17, 18, 16, 6, 5, LINING);
+    // Two broad ochre bands cross the lining, like the paint outside.
+    for (int i = 0; i < 360; i += 18) {
+        bool side = i % 180 < 30 || i % 180 > 150, cheek = i > 200 && i < 340;
+        unsigned rgb = i == 54 || i == 126 ? OCHRE : LINING;
+        if (!side && !cheek)
+            pads(rings[4], rings[5], i, i, 18, 48, 58, 8, 16, rgb);
+        if (!side)
+            pads(rings[5], rings[6], i, i, 18, 48, 62, 9, 16, rgb);
+        pads(rings[6], rings[7], i, i, 18, 40, 64, 9, 14, rgb);
+        pads(rings[7], rings[8], i, i, 18, 26, 52, 8, 10, rgb);
+    }
+}
+
 const Helmet scout_helmet = {
     .mounts =
         {
@@ -182,4 +237,27 @@ const Helmet scout_helmet = {
     .trim = TITANIUM,
     .shell = shell,
     .housing = housing,
+    .worn = worn,
+    .glow = 0x63c8ff,
+    .pieces =
+        {
+            // Compass and gauges with the buttons below, then squad, map and weapons
+            {26, 1, 293, 13},
+            {65, 13, 250, 20},
+            {20, 13, 68, 28},
+            {251, 13, 297, 28},
+            {145, 108, 175, 123},
+            {9, 122, 33, 131},
+            {38, 127, 97, 135},
+            {29, 135, 111, 189},
+            {16, 158, 29, 171},
+            {16, 179, 29, 191},
+            {43, 189, 94, 197},
+            {116, 127, 204, 183},
+            {111, 187, 209, 200},
+            {221, 127, 283, 135},
+            {287, 122, 313, 131},
+            {209, 135, 293, 189},
+            {223, 189, 275, 197},
+        },
 };

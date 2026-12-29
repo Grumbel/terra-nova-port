@@ -15,6 +15,7 @@ static struct {
     GLuint panel;
     bool helmet;
     float axes[3][3];
+    Eye head; // In the room
     /* The suit: position in cells and heading as the direction in front of it.
        The game draws fewer frames than the headset, so move from the last one
        to the newest. */
@@ -174,6 +175,7 @@ static void take_frame(Capture *c)
 
 void stereo_update(Capture *c, const Eye eyes[2], const Eye *head)
 {
+    st.head = *head;
     look(c, eyes, head);
     take_frame(c);
     if (st.world)
@@ -204,6 +206,15 @@ static void to_suit(const float v[3], float out[3])
 {
     for (int i = 0; i < 3; i++)
         out[i] = dot(v, st.axes[i]);
+}
+
+static Eye eye_in_suit(const Eye *eye)
+{
+    Eye local = *eye;
+    to_suit(eye->position, local.position);
+    for (int i = 0; i < 3; i++)
+        to_suit(eye->axes[i], local.axes[i]);
+    return local;
 }
 
 static void projection(const Eye *eye, float window[4])
@@ -257,7 +268,7 @@ bool stereo_overlay_point(const Eye *eye, float aspect, float *x, float *y)
     return *x >= 0 && *x <= 1 && *y >= 0 && *y <= 1;
 }
 
-void stereo_draw(Capture *c, const Eye *eye, int width, int height, float scale, float cockpit)
+void stereo_draw(Capture *c, const Eye *eye, int width, int height, const Suit *suit)
 {
     float window[4];
     projection(eye, window);
@@ -267,26 +278,24 @@ void stereo_draw(Capture *c, const Eye *eye, int width, int height, float scale,
     if (!st.frame || !st.frame->picture.width)
         return;
     if (st.world)
-        draw_world(c, eye, window, scale);
+        draw_world(c, eye, window, suit->world);
     if (st.helmet) {
-        Eye local = *eye;
-        to_suit(eye->position, local.position);
-        for (int i = 0; i < 3; i++)
-            to_suit(eye->axes[i], local.axes[i]);
-        cockpit_draw(&local, window, st.panel, cockpit);
+        Eye local = eye_in_suit(eye), head = eye_in_suit(&st.head);
+        cockpit_draw(&local, &head, window, st.panel, suit);
         return;
     }
     panel(eye, window, st.panel, st.corner, st.across, st.down);
 }
 
-bool stereo_point(const float origin[3], const float direction[3], float cockpit, float *x,
+bool stereo_point(const float origin[3], const float direction[3], const Suit *suit, float *x,
                   float *y)
 {
     if (st.helmet) {
-        float from[3], ray[3];
+        float from[3], ray[3], head[3];
         to_suit(origin, from);
         to_suit(direction, ray);
-        if (cockpit_point(from, ray, cockpit, x, y))
+        to_suit(st.head.position, head);
+        if (cockpit_point(from, ray, head, suit, x, y))
             return true;
     }
     const float *a = st.across, *d = st.down, margin = 0.15f;
@@ -320,6 +329,8 @@ Eye stereo_preview(Capture *c, int side)
                .right = 1.2f,
                .bottom = -0.9f,
                .top = 0.9f};
+    st.head = eye;
+    SDL_zeroa(st.head.position);
     take_frame(c);
     // No interpolation between scripted frames.
     memcpy(st.now_position, st.position, sizeof st.position);
