@@ -84,7 +84,7 @@ startup and ten seconds of walking in a mission. It runs for 40 seconds
 of guest time and skips OpenGL presentation and audio output.
 
     work=$(mktemp -d)
-    time result/bin/terranova --headless --config-dir "$work" --saves "$work" --script tests/walk.txt
+    time result/bin/terranova --headless --config-dir "$work" --state-dir "$work" --script tests/walk.txt
 
 ## Exceptions
 

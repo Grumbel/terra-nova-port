@@ -10,7 +10,7 @@ Steam. This repository holds none of its files.
 
 Download the ZIP from <https://terraredux.github.io>. Extract it and drag the
 game's directory onto `terranova.bat`. Saves are kept in
-`%LOCALAPPDATA%\terranova` and settings in `%APPDATA%\terranova`.
+`%APPDATA%\terranova\state` and settings in `%APPDATA%\terranova\config`.
 
 It is cross-compiled on Linux: `nix build .#terranova-win64`, and
 `nix run .#terranova-win64 -- DIRECTORY` runs it under Wine. `website/` holds
@@ -36,7 +36,7 @@ The description may stay empty.
 - `--fullscreen` starts in full screen. Alt+Enter switches.
 - `--vr` starts with a headset, see below. The port menu can switch it, too.
 - `--original` starts with the 3D view as the game draws it. Alt+O switches.
-- `--saves DIR`, `--cd FILE` and `--soundfont FILE` choose other files.
+- `--state-dir DIR`, `--cd FILE` and `--soundfont FILE` choose other files.
 - `--load-state FILE` resumes a savestate at startup.
 - `--config-dir DIR` chooses the directory for port settings.
 - `--show-paths` prints the startup paths and their sources without starting the game.

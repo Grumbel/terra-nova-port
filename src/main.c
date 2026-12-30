@@ -5,6 +5,7 @@
 #include "render.h"
 #include "script.h"
 #include "stereo.h"
+#include "user_dirs.h"
 #include "vr.h"
 #include "wear.h"
 #include "platform.h"
@@ -218,11 +219,11 @@ static void usage(void)
     puts("Usage: terranova [OPTION]... [GAME-DIRECTORY] [-- GAME-ARGUMENT...]\n"
          "Run Terra Nova: Strike Force Centauri from its installed files.\n\n"
          "  --cd FILE       ISO image of the CD (default: _ISO/TNF108.ISO)\n"
-         "  --saves DIR     directory for saved games and DOS settings\n"
+         "  --state-dir DIR   saved games and DOS settings (default: ~/.local/state/terranova)\n"
          "  --load-state FILE  resume a savestate at startup\n"
          "  --config-dir DIR  port settings (default: ~/.config/terranova)\n"
          "  --soundfont FILE  instruments for the music\n"
-         "  --fullscreen    start in full screen\n"
+         "  -f, --fullscreen  start in full screen\n"
          "  --vr            start with a headset, through OpenXR. The menu can\n"
          "                  also turn it on, off or to auto\n"
          "  --original      start with the 3D view as the game draws it (Alt+O)\n"
@@ -230,40 +231,33 @@ static void usage(void)
          "  --script FILE   play back input and save pictures\n"
          "  --trace         log files and calls\n"
          "  --show-paths    print paths and exit without starting the game\n"
-         "  --help          show this help");
+         "  -h, --help      show this help\n"
+         "  -v, --version   show the version");
 }
 
-static bool directory(char *out, size_t size, const char *path, const char *variable,
-                      const char *fallback, const char *name, const char **source)
+/* The game's directory: the argument, $TERRANOVA_DATA, or where Steam puts it. */
+static bool game_directory(char *out, size_t size, const char *path, const char **source)
 {
-    const char *base = getenv(variable), *home = getenv("HOME");
+    const char *base = getenv("XDG_DATA_HOME"), *between = "";
+    if (!path) {
+        *source = "XDG_DATA_HOME";
+        if (!base || !absolute_path(base)) {
+            *source = "default";
 #ifdef _WIN32
-    // XDG variables are honoured, but the usual places are those of Windows.
-    static const char *const places[][3] = {
-        {"XDG_CONFIG_HOME", "APPDATA", "terranova"},
-        {"XDG_STATE_HOME", "LOCALAPPDATA", "terranova"},
-        {"XDG_DATA_HOME", "ProgramFiles(x86)",
-         "Steam/steamapps/common/Terra Nova Strike Force Centauri"}};
-    for (unsigned i = 0; !path && !(base && absolute_path(base)) && i < SDL_arraysize(places); i++)
-        if (!strcmp(variable, places[i][0])) {
-            home = getenv(places[i][1]);
-            fallback = NULL;
-        }
+            base = getenv("ProgramFiles(x86)");
+#else
+            base = getenv("HOME");
+            between = "/.local/share";
 #endif
-    int n;
-    if (path)
-        n = snprintf(out, size, "%s", path);
-    else if (base && absolute_path(base)) {
-        *source = variable;
-        n = snprintf(out, size, "%s/%s", base, name);
-    } else if (home && absolute_path(home)) {
-        *source = "default";
-        n = fallback ? snprintf(out, size, "%s/%s/%s", home, fallback, name)
-                     : snprintf(out, size, "%s/%s", home, name);
-    } else {
-        fprintf(stderr, "No absolute path in %s or HOME\n", variable);
-        return false;
+        }
+        if (!base || !absolute_path(base)) {
+            fputs("No game directory given, and no home directory to look in\n", stderr);
+            return false;
+        }
     }
+    int n = path ? snprintf(out, size, "%s", path)
+                 : snprintf(out, size, "%s%s/Steam/steamapps/common/Terra Nova Strike Force Centauri",
+                            base, between);
     if (n > 0 && n < (int)size)
         return true;
     fprintf(stderr, "Empty or too long path from %s\n", *source);
@@ -280,7 +274,7 @@ static void show_path(FILE *out, const char *label, const char *path, const char
 static void report_system(void)
 {
     int v = SDL_GetVersion();
-    fprintf(stderr, "Terra Nova: Strike Force Centauri for %s\n", SDL_GetPlatform());
+    fprintf(stderr, "Terra Nova: Strike Force Centauri " TERRANOVA_VERSION " for %s\n", SDL_GetPlatform());
 #ifndef _WIN32
     struct utsname system;
     if (!uname(&system))
@@ -378,8 +372,8 @@ int main(int argc, char **argv)
 {
     enum {
         CD = 256,
-        SAVES,
-        CONFIG_DIR,
+        VERSION,
+        USER_DIRECTORY,
         LOAD_STATE,
         SOUNDFONT,
         RECORD,
@@ -394,8 +388,9 @@ int main(int argc, char **argv)
     };
     static const struct option options[] = {{"cd", 1, 0, CD},
                                             {"load-state", 1, 0, LOAD_STATE},
-                                            {"saves", 1, 0, SAVES},
-                                            {"config-dir", 1, 0, CONFIG_DIR},
+                                            {"state-dir", 1, 0, USER_DIRECTORY},
+                                            {"config-dir", 1, 0, USER_DIRECTORY},
+                                            {"version", 0, 0, VERSION},
                                             {"fullscreen", 0, 0, FULLSCREEN},
                                             {"headless", 0, 0, HEADLESS},
                                             {"script", 1, 0, SCRIPT},
@@ -415,9 +410,10 @@ int main(int argc, char **argv)
     static Host host;
     Host *h = &host;
     Dos *dos = &h->guest.dos;
-    const char *cd = NULL, *script = NULL, *saves = NULL,
+    const char *cd = NULL, *script = NULL,
                *soundfont = getenv("TERRANOVA_SOUNDFONT");
-    const char *config_dir = NULL, *config_source = "--config-dir";
+    int given = 0;
+    user_dirs_init("terranova");
     const char *record = NULL, *font_source = "TERRANOVA_SOUNDFONT";
     bool headless = false, fullscreen = false, paths = false;
     // Arguments behind "--" are for the game.
@@ -429,19 +425,19 @@ int main(int argc, char **argv)
         size_t n = strlen(h->arguments);
         snprintf(h->arguments + n, sizeof h->arguments - n, "%s%s", n ? " " : "", argv[i]);
     }
-    for (int o; (o = getopt_long(own, argv, "", options, NULL)) != -1;) {
+    for (int o; (o = getopt_long(own, argv, "fhv", options, &given)) != -1;) {
         switch (o) {
         case CD:
             cd = optarg;
             break;
-        case CONFIG_DIR:
-            config_dir = optarg;
+        case USER_DIRECTORY: {
+            char name[32];
+            snprintf(name, sizeof name, "--%s", options[given].name);
+            user_dirs_option(name, optarg);
+        }
             break;
         case LOAD_STATE:
             h->load_state = optarg;
-            break;
-        case SAVES:
-            saves = optarg;
             break;
         case SOUNDFONT:
             soundfont = optarg;
@@ -451,6 +447,7 @@ int main(int argc, char **argv)
             record = optarg;
             break;
         case FULLSCREEN:
+        case 'f':
             fullscreen = true;
             break;
         case HEADLESS:
@@ -471,7 +468,12 @@ int main(int argc, char **argv)
         case PATHS:
             paths = true;
             break;
+        case VERSION:
+        case 'v':
+            puts("terranova " TERRANOVA_VERSION);
+            return 0;
         case HELP:
+        case 'h':
             usage();
             return 0;
         default:
@@ -480,15 +482,14 @@ int main(int argc, char **argv)
     }
     const char *data = optind < own ? argv[optind] : getenv("TERRANOVA_DATA");
     const char *root_source = optind < own ? "argument" : "TERRANOVA_DATA";
-    const char *save_source = "--saves";
-    char config[1024], config_file[1100];
-    if (!directory(config, sizeof config, config_dir, "XDG_CONFIG_HOME", ".config", "terranova",
-                   &config_source) ||
-        !directory(dos->root, sizeof dos->root, data, "XDG_DATA_HOME", ".local/share",
-                   "Steam/steamapps/common/Terra Nova Strike Force Centauri", &root_source) ||
-        !directory(dos->saves, sizeof dos->saves, saves, "XDG_STATE_HOME", ".local/state",
-                   "terranova", &save_source))
+    char config_file[1100];
+    const char *config = user_dir(USER_CONFIG), *state = user_dir(USER_STATE);
+    if (!config || !state || !game_directory(dos->root, sizeof dos->root, data, &root_source))
         return 1;
+    if (SDL_strlcpy(dos->saves, state, sizeof dos->saves) >= sizeof dos->saves) {
+        fprintf(stderr, "Too long path: %s\n", state);
+        return 1;
+    }
     char image[1100], settings[1100];
     snprintf(config_file, sizeof config_file, "%s/settings.conf", config);
     snprintf(image, sizeof image, "%s/_ISO/TNF108.ISO", dos->root);
@@ -512,9 +513,9 @@ int main(int argc, char **argv)
     FILE *out = paths ? stdout : stderr;
     show_path(out, "Game data", dos->root, root_source);
     show_path(out, "CD image", cd ? cd : image, cd ? "--cd" : "game data");
-    show_path(out, "Save directory", dos->saves, save_source);
-    show_path(out, "DOS configuration", settings, "save directory");
-    show_path(out, "Port configuration", config_file, config_source);
+    user_dirs_show(out);
+    show_path(out, "DOS configuration", settings, "state");
+    show_path(out, "Port configuration", config_file, "config");
     if (soundfont && *soundfont)
         show_path(out, "SoundFont", soundfont, font_source);
     else

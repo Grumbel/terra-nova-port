@@ -3,6 +3,7 @@
 
 PREFIX ?= /usr/local
 BUILD ?= build
+VERSION ?= $(shell cat ../VERSION)
 PKG_CONFIG ?= pkg-config
 PACKAGES = sdl3 epoxy openxr fluidsynth libzstd zlib
 ifneq (,$(findstring mingw,$(shell $(CC) -dumpmachine)))
@@ -28,6 +29,8 @@ $(BUILD)/terranova$(EXE): $(OBJECTS)
 $(BUILD)/%.o: %.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(ALL_CFLAGS) -c -o $@ $<
+
+$(BUILD)/main.o: ALL_CFLAGS += -DTERRANOVA_VERSION='"$(VERSION)"'
 
 # GCC otherwise splits the switch over the opcodes into slow tests of ranges.
 $(BUILD)/cpu.o: ALL_CFLAGS += -O3 -fno-bit-tests

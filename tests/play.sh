@@ -14,7 +14,7 @@ play() {
     mkdir -p "$work/$1"
     { printf '%s\n' '2000 key 1' '6000 key 1' '9000 key 1' '11000 key 1'; cat; } |
         sed "s|@|$work/$1-|" >"$work/$1.txt"
-    timeout 100 "$program" --headless --config-dir "$work/$1" --saves "$work/${2:-$1}" --script "$work/$1.txt" "$game" \
+    timeout 100 "$program" --headless --config-dir "$work/$1" --state-dir "$work/${2:-$1}" --script "$work/$1.txt" "$game" \
         >"$work/$1.log" 2>&1 || { echo "FAIL: $1 ended with an error"; tail -5 "$work/$1.log"; }
 }
 
@@ -140,7 +140,7 @@ cat >"$work/restart.txt" <<EOF
 2680 pad 0
 3080 quit
 EOF
-if timeout 30 "$program" --headless --config-dir "$work/states" --saves "$work/states" \
+if timeout 30 "$program" --headless --config-dir "$work/states" --state-dir "$work/states" \
     --load-state "$states/state-001.sav" --script "$work/restart.txt" "$game" \
     >"$work/restart.log" 2>&1 &&
     cmp -s -i "$header" "$states/state-002.sav" "$states/state-004.sav"; then

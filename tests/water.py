@@ -74,7 +74,7 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         path = pathlib.Path(work) / "coastline.txt"
         path.write_text(script.format(work=work))
-        subprocess.run([args.program, "--headless", "--saves", work, "--script", path,
+        subprocess.run([args.program, "--headless", "--state-dir", work, "--script", path,
                         args.game], check=True, timeout=180)
         compare(path.parent)
 

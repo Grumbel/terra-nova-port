@@ -260,7 +260,7 @@ def main():
             (work / "settings.conf").write_text(f"suit-style = {style}\ncockpit-size = {size}\n")
         path.write_text(script.format(work=work, outfit=outfit, increase=increase,
                                       shrink=shrink, view=view[suit]))
-        subprocess.run([args.program, "--headless", "--vr", "--saves", work,
+        subprocess.run([args.program, "--headless", "--vr", "--state-dir", work,
                         "--config-dir", work, "--script", path, args.game], check=True,
                        timeout=180)
 

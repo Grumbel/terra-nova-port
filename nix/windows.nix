@@ -69,7 +69,7 @@ let
     nativeBuildInputs = [ pkgs.pkg-config ];
     buildInputs = libraries ++ [ cross.windows.pthreads ];
     env.LDFLAGS = static;
-    makeFlags = [ "PREFIX=$(out)" ];
+    makeFlags = [ "PREFIX=$(out)" "VERSION=${version}" ];
     enableParallelBuilding = true;
     # UTF-8 file names and arguments, as SDL has them.
     preBuild = ''

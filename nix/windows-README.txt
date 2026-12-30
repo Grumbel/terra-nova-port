@@ -10,7 +10,7 @@ terranova.bat, or run
 Add --vr to play with an OpenXR headset and --help to list the options.
 F12 opens the port menu, which can also switch the headset under Graphics, and Alt+Enter switches to full screen.
 
-Saves are kept in %LOCALAPPDATA%\terranova, settings in %APPDATA%\terranova.
+Saves are kept in %APPDATA%\terranova\state, settings in %APPDATA%\terranova\config.
 
 Source code and manual: https://github.com/Grumbel/terra-nova-port
 The port is under the GPL, version 3 or later, see the folder "licenses".

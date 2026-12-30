@@ -15,8 +15,11 @@
 
       # The Windows build and the website are made on x86_64 Linux.
       hostPkgs = nixpkgs.legacyPackages.x86_64-linux;
-      version = "0.1.0.${toString (self.revCount or 0)}+g${
-        self.shortRev or self.dirtyShortRev or "dirty"}";
+      versionBase = nixpkgs.lib.fileContents ./VERSION;
+      version =
+        if nixpkgs.lib.hasInfix "-dev" versionBase
+        then "${versionBase}.${toString (self.revCount or 0)}+g${self.shortRev or self.dirtyShortRev or "dirty"}"
+        else versionBase;
       windows =
         let build = import ./nix/windows.nix {
           pkgs = hostPkgs;
@@ -51,6 +54,10 @@
 
       checks = forLinux (system: {
         inherit (self.packages.${system}) terranova;
+        version = nixpkgs.legacyPackages.${system}.runCommand "terranova-version" { } ''
+          test "$(${self.packages.${system}.terranova}/bin/terranova --version)" = "terranova ${version}"
+          touch $out
+        '';
       });
 
       packages = forLinux (system:
@@ -59,7 +66,7 @@
         in rec {
           terranova = pkgs.stdenv.mkDerivation {
             pname = "terranova";
-            version = "0.1.0";
+            inherit version;
             src = ./src;
             strictDeps = true;
             nativeBuildInputs = [ pkgs.pkg-config ];
@@ -73,7 +80,7 @@
               pkgs.zstd
               pkgs.zlib
             ];
-            makeFlags = [ "PREFIX=$(out)" ];
+            makeFlags = [ "PREFIX=$(out)" "VERSION=${version}" ];
             env.NIX_CFLAGS_COMPILE =
               "-DSOUNDFONT_PATH=\"${pkgs.soundfont-generaluser-gs}/share/soundfonts/GeneralUser-GS.sf2\"";
             enableParallelBuilding = true;
