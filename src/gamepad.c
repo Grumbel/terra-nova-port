@@ -18,13 +18,13 @@ enum {
 };
 #define KEY(name) SDL_SCANCODE_##name
 
-/* In a mission, alone and with the left shoulder */
+/* In a mission, alone and with the right shoulder */
 static const uint16_t mission[COUNT][2] = {
     [SDL_GAMEPAD_BUTTON_SOUTH] = {KEY(SPACE), ALT | KEY(M)},   // Jump jets, follow me
     [SDL_GAMEPAD_BUTTON_EAST] = {KEY(GRAVE), ALT | KEY(H)},    // Crouch, hold fire
     [SDL_GAMEPAD_BUTTON_WEST] = {KEY(5), ALT | KEY(A)},        // Special equipment, attack
     [SDL_GAMEPAD_BUTTON_NORTH] = {KEY(Y), ALT | KEY(T)},       // Next target, attack mine
-    [SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER] = {LOCK, CTRL | LOCK}, // Lock on, attack this
+    [SDL_GAMEPAD_BUTTON_LEFT_SHOULDER] = {LOCK, CTRL | LOCK},  // Lock on, attack this
     [SDL_GAMEPAD_BUTTON_DPAD_UP] = {KEY(1), KEY(F4)},          // Weapons, entire squad
     [SDL_GAMEPAD_BUTTON_DPAD_LEFT] = {KEY(2), KEY(F1)},        // Members of the squad
     [SDL_GAMEPAD_BUTTON_DPAD_DOWN] = {KEY(3), KEY(F2)},        //
@@ -89,7 +89,7 @@ static void press(Gamepad *p, unsigned button, bool down)
 {
     if (button >= COUNT || (down && p->pressed[button]))
         return;
-    if (button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)
+    if (button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)
         p->squad = down;
     // Release what was pressed, even if the shoulder has changed since.
     if (p->pressed[button])

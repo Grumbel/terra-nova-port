@@ -714,8 +714,9 @@ static void read_controllers(XrTime time)
         vr.squeezed[i] = pulled(SQUEEZE, i) > (vr.squeezed[i] ? 0.3f : 0.5f);
     float x = vr.pulled ? right.x : 0, y = vr.pulled ? right.y : 0;
     bool across = SDL_fabsf(x) > SDL_fabsf(y);
-    press(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, vr.squeezed[LEFT]);
-    press(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, vr.squeezed[RIGHT]);
+    // The hand that does not fire holds the orders.
+    press(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, vr.squeezed[LEFT]);
+    press(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, vr.squeezed[RIGHT]);
     press(SDL_GAMEPAD_BUTTON_DPAD_LEFT, across && x < -0.6f);
     press(SDL_GAMEPAD_BUTTON_DPAD_RIGHT, across && x > 0.6f);
     press(SDL_GAMEPAD_BUTTON_DPAD_UP, !across && y > 0.6f);

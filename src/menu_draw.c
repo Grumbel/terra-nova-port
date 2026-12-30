@@ -20,11 +20,11 @@ static const struct {
       "Right       Weapon state", "", "D-pad weapon slots", "   Up          1", "   Left        2",
       "   Down        3", "   Right       4", "B key     Camera feeds"}},
     {"Squad",
-     {"Hold LB for orders.", "D-pad up   Entire squad", "Left/down/right   1/2/3", "",
+     {"Hold RB for orders.", "D-pad up   Entire squad", "Left/down/right   1/2/3", "",
       "A    Follow me", "B    Hold fire", "X    Attack", "Y    Attack my target",
-      "RT   Order at cursor", "RB   Attack at cursor", "Enter calls the dropship."}},
+      "RT   Order at cursor", "LB   Attack at cursor", "Enter calls the dropship."}},
     {"Displays",
-     {"M / Back  Large map", "LB + Back Objectives", "N         Center map", ", / .     Map zoom",
+     {"M / Back  Large map", "RB + Back Objectives", "N         Center map", ", / .     Map zoom",
       "F9 - F11  Map layers", "F6        Mission layer", "B         Camera feeds",
       "G         Full view", "Tab       Toggle panels", "9 / 0     Panel pages",
       "H         Game help"}},
@@ -36,7 +36,7 @@ static const struct {
     {"Shortcuts",
      {"F12 / F7  Port menu", "P         DOS pause", "O         Game options",
       "Esc       Skip video", "Ctrl+Esc  Abort mission", "Alt+X     Exit game", "",
-      "Alt+Enter Full screen", "Alt+O     Switch 3D view", "Ctrl+F10  Free mouse",
+      "Alt+Enter Full screen", "Alt+G     Switch 3D view", "Ctrl+F10  Free mouse",
       "Click to capture again."}},
     {"Headset",
      {"Look through the sight", "to aim. Look down at the", "panels to select them.", "",
@@ -224,8 +224,8 @@ static void glyph(SDL_Renderer *r, SDL_Gamepad *pad, int x, int y, int button)
     } else {
         const char *name = button == AIM           ? "LT"
                            : button == FIRE_BUTTON ? "RT"
-                           : button == LOCK_BUTTON ? "RB"
-                                                   : "LB";
+                           : button == LOCK_BUTTON ? "LB"
+                                                   : "RB";
         int h = button == AIM || button == FIRE_BUTTON ? 14 : 11;
         box(r, x - 7, y - h / 2, 17, h, AQUA);
         box(r, x - 9, y - h / 2 + 2, 21, h - 4, AQUA);

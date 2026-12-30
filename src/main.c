@@ -203,7 +203,7 @@ static void window(Host *h)
             else if (alt && e.key.key == SDLK_RETURN)
                 SDL_SetWindowFullscreen(h->window,
                                         !(SDL_GetWindowFlags(h->window) & SDL_WINDOW_FULLSCREEN));
-            else if (alt && e.key.key == SDLK_O) {
+            else if (alt && e.key.key == SDLK_G) {
                 if (!e.key.repeat)
                     SDL_SetAtomicInt(original, !SDL_GetAtomicInt(original));
             } else
@@ -226,7 +226,7 @@ static void usage(void)
          "  -f, --fullscreen  start in full screen\n"
          "  --vr            start with a headset, through OpenXR. The menu can\n"
          "                  also turn it on, off or to auto\n"
-         "  --original      start with the 3D view as the game draws it (Alt+O)\n"
+         "  --original      start with the 3D view as the game draws it (Alt+G)\n"
          "  --headless      no window, and time that does not wait\n"
          "  --script FILE   play back input and save pictures\n"
          "  --trace         log files and calls\n"

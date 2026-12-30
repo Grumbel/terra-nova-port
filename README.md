@@ -36,7 +36,7 @@ The description may stay empty.
 
 - `--fullscreen` starts in full screen. Alt+Enter switches.
 - `--vr` starts with a headset, see below. The port menu can switch it, too.
-- `--original` starts with the 3D view as the game draws it. Alt+O switches.
+- `--original` starts with the 3D view as the game draws it. Alt+G switches.
 - `--state-dir DIR`, `--cd FILE` and `--soundfont FILE` choose other files.
 - `--load-state FILE` resumes a savestate at startup.
 - `--config-dir DIR` chooses the directory for port settings.
@@ -50,13 +50,13 @@ have a resolution of 320×400.
 
 Plug it in at any time. Names are those of an Xbox controller.
 
-| Input | Mission | With LB held |
+| Input | Mission | With RB held |
 | --- | --- | --- |
 | Left stick | Walk and sidestep | |
 | Right stick | Turn, look up and down | |
 | LT, held | The right stick moves the cursor, also to the panels | |
 | RT | Fire at the cursor | Quick orders at the cursor |
-| RB | Lock on to the target | Attack this |
+| LB | Lock on to the target | Attack this |
 | A | Jump jets | Follow me |
 | B | Crouch | Hold fire |
 | X | Use the special equipment | Attack |
@@ -120,7 +120,7 @@ The controllers use these gamepad actions.
 | Sticks | Sticks |
 | Right trigger | RT |
 | Left trigger, held | The right stick is the D-pad, and the menu button is Back |
-| Grips | LB and RB |
+| Left, right grip | RB, LB |
 | A, B, X, Y (Index: right A, right B, left A, left B) | A, B, X, Y |
 | Menu (Index: press the trackpad) | Start |
 

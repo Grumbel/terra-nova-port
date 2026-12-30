@@ -293,12 +293,12 @@ int main(void)
     axis(&in, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 0);
     assert(g.gameport.axes[0] == 1 && g.mouse.x == 320);
 
-    // Y cycles forward, LB+Y orders an attack, even if LB comes up first.
+    // Y cycles forward, RB+Y orders an attack, even if RB comes up first.
     button(&in, SDL_GAMEPAD_BUTTON_NORTH, true);
     button(&in, SDL_GAMEPAD_BUTTON_NORTH, false);
-    button(&in, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, true);
+    button(&in, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, true);
     button(&in, SDL_GAMEPAD_BUTTON_NORTH, true);
-    button(&in, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, false);
+    button(&in, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, false);
     button(&in, SDL_GAMEPAD_BUTTON_NORTH, false);
     const uint8_t expected[] = {21, 21 | 128, 56, 20, 20 | 128, 56 | 128};
     assert(g.key_write == sizeof expected && !memcmp(g.keys, expected, sizeof expected));
