@@ -73,10 +73,13 @@ let
     enableParallelBuilding = true;
     # UTF-8 file names and arguments, as SDL has them.
     preBuild = ''
-      echo '1 24 "utf8.manifest"' > utf8.rc
-      cp ${./utf8.manifest} utf8.manifest
-      $WINDRES utf8.rc utf8.o
-      makeFlagsArray+=("LDFLAGS=$LDFLAGS $PWD/utf8.o")
+      substitute ${../mk/windows/terranova.rc.in} terranova.rc \
+        --subst-var-by manifest ${./utf8.manifest} \
+        --subst-var-by icon ${../mk/windows/terranova.ico} \
+        --subst-var-by version ${version} \
+        --subst-var-by numbers ${lib.replaceStrings [ "." ] [ "," ] (lib.head (lib.splitString "-" version))},0
+      $WINDRES terranova.rc resources.o
+      makeFlagsArray+=("LDFLAGS=$LDFLAGS $PWD/resources.o")
     '';
     installPhase = ''
       install -Dm755 build/terranova.exe $out/bin/terranova.exe

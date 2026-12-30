@@ -92,6 +92,7 @@
               "-DSOUNDFONT_PATH=\"${pkgs.soundfont-generaluser-gs}/share/soundfonts/GeneralUser-GS.sf2\"";
             enableParallelBuilding = true;
             doCheck = true;
+            postInstall = (import ./nix/launcher.nix { inherit pkgs; game = "terranova"; }).install;
             postFixup = ''
               patchelf --add-rpath ${vrLibraries pkgs} "$out/bin/terranova"
             '';

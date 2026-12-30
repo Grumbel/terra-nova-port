@@ -1,0 +1,31 @@
+/* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
+/* The icon and the version of the program (INT-10, INT-11) */
+IDI_ICON1 ICON "@icon@"
+1 24 "@manifest@"
+
+1 VERSIONINFO
+FILEVERSION @numbers@
+PRODUCTVERSION @numbers@
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "Terra Nova: Strike Force Centauri"
+      VALUE "FileVersion", "@version@"
+      VALUE "InternalName", "terranova"
+      VALUE "LegalCopyright", "Ingo Ruhnke, GPL-3.0-or-later"
+      VALUE "OriginalFilename", "terranova.exe"
+      VALUE "ProductName", "Terra Nova: Strike Force Centauri"
+      VALUE "ProductVersion", "@version@"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

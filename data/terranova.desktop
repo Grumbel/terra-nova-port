@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com>
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Desktop Entry]
+Type=Application
+Name=Terra Nova: Strike Force Centauri
+GenericName=Tactical Shooter
+Comment=Lead a squad in powered armor
+Exec=terranova
+Icon=terranova
+Terminal=false
+Categories=Game;ActionGame;
+Keywords=terra nova;centauri;squad;armor;
+StartupWMClass=terranova
+SingleMainWindow=true

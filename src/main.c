@@ -1,5 +1,6 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "app_icon.h"
 #include "guest.h"
 #include "menu.h"
 #include "render.h"
@@ -102,6 +103,7 @@ static bool open_window(Host *h, SDL_WindowFlags flags)
     }
     if (!h->window || !render_init())
         return false;
+    app_icon_set(h->window);
     int w, hgt, pw, ph;
     SDL_GetWindowSize(h->window, &w, &hgt);
     SDL_GetWindowSizeInPixels(h->window, &pw, &ph);
@@ -543,6 +545,7 @@ int main(int argc, char **argv)
 #endif
         SDL_SetAtomicInt(&h->guest.capture.original, 1); // Until the script says "view 1"
     }
+    SDL_SetAppMetadata("Terra Nova: Strike Force Centauri", TERRANOVA_VERSION, "terranova");
     if (!SDL_Init(headless ? SDL_INIT_VIDEO : SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) {
         fprintf(stderr, "SDL: %s\n", SDL_GetError());
         return 1;
