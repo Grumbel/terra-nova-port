@@ -1,4 +1,5 @@
 # SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com>
+# SPDX-License-Identifier: GPL-3.0-or-later
 
 {
   description = "Terra Nova: Strike Force Centauri for Linux";
@@ -79,7 +80,10 @@
             postFixup = ''
               patchelf --add-rpath ${vrLibraries pkgs} "$out/bin/terranova"
             '';
-            meta.mainProgram = "terranova";
+            meta = {
+              mainProgram = "terranova";
+              license = pkgs.lib.licenses.gpl3Plus;
+            };
           };
           default = terranova;
         } // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {

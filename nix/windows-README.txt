@@ -13,4 +13,5 @@ F12 opens the port menu and Alt+Enter switches to full screen.
 Saves are kept in %LOCALAPPDATA%\terranova, settings in %APPDATA%\terranova.
 
 Source code and manual: https://github.com/Grumbel/terra-nova-port
+The port is under the GPL, version 3 or later, see the folder "licenses".
 The SoundFont is GeneralUser GS by S. Christian Collins.

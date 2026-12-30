@@ -1,4 +1,5 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke
+   SPDX-License-Identifier: GPL-3.0-or-later
    The POSIX functions of the port, and what stands in for them on Windows. */
 #pragma once
 #include <SDL3/SDL.h>

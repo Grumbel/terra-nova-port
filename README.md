@@ -176,3 +176,8 @@ checks the executable and state format before loading.
 `docs/emulation.md` tells how the port works. `docs/assets.md` describes the
 files of the game and `docs/renderer.md` its 3D view, and how OpenGL draws it.
 `tests/play.sh` plays parts of the game without a window.
+
+## License
+
+GPL-3.0-or-later, see [LICENSES](LICENSES/GPL-3.0-or-later.txt). The game is
+not part of this project and belongs to its copyright holders.

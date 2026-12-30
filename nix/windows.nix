@@ -1,4 +1,5 @@
 # SPDX-FileCopyrightText: Ingo Ruhnke
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # 64-bit Windows, cross-compiled with MinGW. The libraries that nixpkgs does
 # not offer for Windows are built here from the same sources.
@@ -110,6 +111,7 @@ let
     cp ${pkgs.soundfont-generaluser-gs}/share/soundfonts/GeneralUser-GS.sf2 $out/
     cp ${./windows-README.txt} $out/README.txt
     mkdir $out/licenses
+    cp ${../LICENSES/GPL-3.0-or-later.txt} $out/licenses/terranova-GPL-3.0-or-later.txt
     ${lib.concatStrings (lib.mapAttrsToList (name: src: ''
       mkdir unpack && tar -C unpack -xf ${src} 2>/dev/null || cp -r ${src}/. unpack/
       find unpack -maxdepth 2 -type f \( -name 'COPYING*' -o -name 'LICENSE*' \) \

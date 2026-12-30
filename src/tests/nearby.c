@@ -1,4 +1,5 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Sweep wide views over a made-up map. Each cell needs all of its corners,
    and no cell in view may be missing. */
 #include "../bytes.h"

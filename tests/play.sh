@@ -1,5 +1,6 @@
 #!/bin/sh
 # SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com>
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Plays parts of the game without a window and compares pictures.
 # Usage: tests/play.sh PROGRAM GAME-DIRECTORY
 set -eu

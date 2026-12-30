@@ -1,4 +1,5 @@
 # SPDX-FileCopyrightText: Ingo Ruhnke
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # The website (https://terraredux.github.io, sources in website/) and the
 # download it serves. terraredux/terraredux.github.io only deploys.

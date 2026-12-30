@@ -1,4 +1,5 @@
 # SPDX-FileCopyrightText: Ingo Ruhnke
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Page-only edits (website/): redeploy https://terraredux.github.io without
 # rebuilding the download.

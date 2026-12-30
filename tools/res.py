@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com>
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Lists and unpacks resource files of Looking Glass ("LG Res File v2")."""
 import argparse
 import pathlib

@@ -1,4 +1,5 @@
 # SPDX-FileCopyrightText: Ingo Ruhnke
+# SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Build the Windows download (`.#release-win64`, nix/site.nix) and the
 # website. Every run uploads both as Actions artifacts. On master the download
