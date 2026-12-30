@@ -27,6 +27,13 @@ static void scroll(Menu *m)
     m->first = SDL_clamp(m->first, SDL_max(0, m->row - SLOT_ROWS + 1), m->row);
 }
 
+static void focus(Menu *m, MenuItem item)
+{
+    for (int i = 0; i < m->count; i++)
+        if (m->items[i] == item)
+            m->row = i;
+}
+
 static void page(Input *in, MenuItem next)
 {
     Menu *m = &in->menu;
@@ -59,10 +66,12 @@ static void page(Input *in, MenuItem next)
         return;
     }
     case GRAPHICS:
-        if (!m->headset)
+        if (m->headset != HEADSET_ON && !vr_shown())
             m->items[m->count++] = RENDERER;
-        if (in->window)
+        if (in->window) {
             m->items[m->count++] = FULL_SCREEN;
+            m->items[m->count++] = SWITCH;
+        }
         break;
     case SOUND:
         m->items[m->count++] = MUTE;
@@ -93,6 +102,17 @@ static void page(Input *in, MenuItem next)
         SDL_assert(false);
     }
     m->items[m->count++] = BACK;
+}
+
+void menu_refresh(Input *in)
+{
+    Menu *m = &in->menu;
+    m->dirty = true;
+    if (!m->open || (m->page != MAIN && m->page != GRAPHICS && m->page != HEADSET))
+        return;
+    MenuItem item = m->items[m->row];
+    page(in, m->page == HEADSET && !m->headset ? MAIN : m->page);
+    focus(m, item);
 }
 
 static void open_menu(Input *in)
@@ -259,8 +279,9 @@ static void navigate(Input *in, SDL_Scancode key, const SDL_Event *event)
         if (m->page == MAIN)
             close_menu(in, event);
         else {
+            MenuItem from = m->page;
             page(in, MAIN);
-            m->row = m->parent;
+            focus(m, from);
         }
     } else if (select || key == SDL_SCANCODE_LEFT || key == SDL_SCANCODE_RIGHT) {
         int step = key == SDL_SCANCODE_LEFT ? -1 : 1;
@@ -268,7 +289,11 @@ static void navigate(Input *in, SDL_Scancode key, const SDL_Event *event)
             m->topic = (m->topic + step + menu_topics) % menu_topics;
         else if (item < SETTING_COUNT || (item == RESET && select))
             menu_change(in, item, select ? 0 : step);
-        else if (select) {
+        else if (item == SWITCH) {
+            // Not here: a button of the headset comes in the middle of a frame.
+            int mode = SDL_GetAtomicInt(&m->wanted) + step + HEADSET_MODES;
+            SDL_SetAtomicInt(&m->wanted, mode % HEADSET_MODES);
+        } else if (select) {
             switch (item) {
             case CONTINUE:
             case OPTIONS:
@@ -283,7 +308,6 @@ static void navigate(Input *in, SDL_Scancode key, const SDL_Event *event)
                 vr_recenter();
                 break;
             default:
-                m->parent = m->row;
                 page(in, item);
                 break;
             }

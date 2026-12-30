@@ -6,6 +6,9 @@
 
 typedef enum { POINTER_HEAD, POINTER_HAND, POINTER_MANUAL } PointerMode;
 
+/* Auto keeps the session, and the window takes over while nobody wears the headset. */
+typedef enum { HEADSET_OFF, HEADSET_ON, HEADSET_AUTO, HEADSET_MODES } HeadsetMode;
+
 typedef enum {
     RENDERER,
     FULL_SCREEN,
@@ -35,12 +38,18 @@ typedef enum {
     BACK,
     RESET,
     RECENTER,
+    SWITCH,
     SLOT,
     TOPIC
 } MenuItem;
 
 typedef struct {
-    bool open, dirty, captured, headset;
+    bool open, dirty, captured;
+    HeadsetMode headset;
+    SDL_AtomicInt wanted; // The mode that vr_switch() should set
+    /* The window and the headset each have a choice of the 3D view. This is
+       that of the one that is not in use. */
+    int other_view;
     SDL_AtomicInt paused; // Also while waiting for the closing button to come up
     Uint32 release;
     int button;
@@ -48,7 +57,7 @@ typedef struct {
     int stick[2];
     SDL_JoystickID pad;
     MenuItem page, items[12];
-    int row, count, parent, topic;
+    int row, count, topic;
     char message[60];
     Slot *slots;
     int slot_count, first;
@@ -70,6 +79,8 @@ void menu_init(struct Input *in, const char *config);
 bool menu_event(struct Input *in, const SDL_Event *event);
 void menu_draw(struct Input *in, int width, int height, const Eye *eye);
 void menu_resume(struct Input *in);
+/* After the headset came or went */
+void menu_refresh(struct Input *in);
 void menu_quit(void);
 void menu_request(struct Input *in);
 void menu_finish(struct Input *in);

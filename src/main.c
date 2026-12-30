@@ -6,6 +6,7 @@
 #include "script.h"
 #include "stereo.h"
 #include "vr.h"
+#include "wear.h"
 #include "platform.h"
 #ifndef _WIN32
 #include <sys/utsname.h>
@@ -177,7 +178,7 @@ static void draw(Host *h)
     }
     if (waiting == headset) // The headset sets the pace.
         SDL_GL_SetSwapInterval(waiting = !headset);
-    if (path && (headset || !vr_active())) {
+    if (path && (headset || h->input.menu.headset != HEADSET_ON)) {
         ok = headset ? vr_save(path) : render_save(path, width, height);
         if (!ok)
             fprintf(stderr, "%s: %s\n", path, SDL_GetError());
@@ -207,6 +208,7 @@ static void window(Host *h)
             } else
                 input_event(&h->input, &e);
         }
+        vr_switch(&h->input);
         draw(h);
     }
 }
@@ -221,7 +223,8 @@ static void usage(void)
          "  --config-dir DIR  port settings (default: ~/.config/terranova)\n"
          "  --soundfont FILE  instruments for the music\n"
          "  --fullscreen    start in full screen\n"
-         "  --vr            play with a headset, through OpenXR\n"
+         "  --vr            start with a headset, through OpenXR. The menu can\n"
+         "                  also turn it on, off or to auto\n"
          "  --original      start with the 3D view as the game draws it (Alt+O)\n"
          "  --headless      no window, and time that does not wait\n"
          "  --script FILE   play back input and save pictures\n"
@@ -407,6 +410,8 @@ int main(int argc, char **argv)
 #ifdef _WIN32
     _set_fmode(_O_BINARY); // The files of the game and its saves hold bytes.
 #endif
+    if (argc > 1 && !strcmp(argv[1], WEAR_OPTION))
+        return wear_report();
     static Host host;
     Host *h = &host;
     Dos *dos = &h->guest.dos;
@@ -559,9 +564,13 @@ int main(int argc, char **argv)
     h->guest.frame = frame;
     h->guest.frame_user = h;
     input_init(&h->input, &h->guest, config_file);
-    h->input.menu.headset = h->headset;
+    if (h->headset) {
+        h->input.menu.headset = HEADSET_ON;
+        SDL_SetAtomicInt(&h->input.menu.wanted, HEADSET_ON);
+    }
+    h->input.menu.other_view = SDL_GetAtomicInt(&h->guest.capture.original);
     fullscreen |= h->input.menu.settings[FULL_SCREEN];
-    if (!h->headset && h->input.menu.settings[RENDERER])
+    if (!(h->headset && headless) && h->input.menu.settings[RENDERER])
         SDL_SetAtomicInt(&h->guest.capture.original, 1);
     fprintf(stderr, "3D view: %s\n",
             SDL_GetAtomicInt(&h->guest.capture.original) ? "original" : "enhanced");

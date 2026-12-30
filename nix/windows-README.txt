@@ -8,7 +8,7 @@ terranova.bat, or run
     terranova.exe "D:\Games\Terra Nova Strike Force Centauri"
 
 Add --vr to play with an OpenXR headset and --help to list the options.
-F12 opens the port menu and Alt+Enter switches to full screen.
+F12 opens the port menu, which can also switch the headset under Graphics, and Alt+Enter switches to full screen.
 
 Saves are kept in %LOCALAPPDATA%\terranova, settings in %APPDATA%\terranova.
 

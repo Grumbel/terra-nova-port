@@ -68,6 +68,7 @@
               pkgs.libepoxy
               pkgs.libx11
               pkgs.openxr-loader
+              pkgs.openvr
               pkgs.fluidsynth
               pkgs.zstd
               pkgs.zlib

@@ -2,6 +2,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "vr.h"
 #include "menu.h"
+#include "wear.h"
 #define XR_USE_GRAPHICS_API_OPENGL
 #ifdef _WIN32
 #include "platform.h"
@@ -60,12 +61,22 @@ static struct {
     Surface surfaces[2];
     Eye left_eye;
     float mirror_x, mirror_y;
-    bool active, running, focused, drawn, egl;
+    bool active, running, focused, visible, drawn, shown, egl;
+    bool senses, present; // XR_EXT_user_presence
     bool buttons[SDL_GAMEPAD_BUTTON_COUNT];
     int16_t axes[SDL_GAMEPAD_AXIS_COUNT];
     bool squeezed[HANDS], pulled;
     float point[2]; // Where the cursor went last
 } vr;
+
+static char trouble[60]; // The last one, for the menu
+
+static bool fail(const char *what)
+{
+    SDL_strlcpy(trouble, what, sizeof trouble);
+    fprintf(stderr, "OpenXR: %s\n", what);
+    return false;
+}
 
 static bool check(XrResult result, const char *what)
 {
@@ -74,22 +85,25 @@ static bool check(XrResult result, const char *what)
     char text[XR_MAX_RESULT_STRING_SIZE] = "";
     if (!vr.instance || XR_FAILED(xrResultToString(vr.instance, result, text)))
         snprintf(text, sizeof text, "error %d", result);
-    fprintf(stderr, "OpenXR: %s: %s\n", what, text);
+    char line[256];
+    snprintf(line, sizeof line, "%s: %s", what, text);
+    fail(line);
+    SDL_strlcpy(trouble, what, sizeof trouble);
     return false;
 }
 
-#ifndef _WIN32
 /* The runtime of SteamVR needs these and finds them only by name, which fails
    on NixOS. One that is already loaded will do, and the Nix package has them in
    its RUNPATH. Elsewhere a failure is harmless. */
-static void load_libraries(void)
+void vr_load_libraries(void)
 {
+#ifndef _WIN32
     static const char *const names[] = {"libuuid.so.1", "libGL.so.1", "libEGL.so.1",
                                         "libvulkan.so.1"};
     for (unsigned i = 0; i < SDL_arraysize(names); i++)
         dlopen(names[i], RTLD_NOW | RTLD_GLOBAL);
-}
 #endif
+}
 
 /* The runtime shares our OpenGL context. That of SteamVR takes an old error for
    one of its own, and drops pictures. */
@@ -126,28 +140,31 @@ static bool open_instance(void)
     if (!check(xrEnumerateInstanceExtensionProperties(NULL, SDL_arraysize(known), &count, known),
                "No runtime. Start SteamVR, Monado or WiVRn first"))
         return false;
-    bool opengl = false, egl = false;
+    bool opengl = false, egl = false, presence = false;
     for (uint32_t i = 0; i < count; i++) {
         opengl |= !strcmp(known[i].extensionName, XR_KHR_OPENGL_ENABLE_EXTENSION_NAME);
+        presence |= !strcmp(known[i].extensionName, XR_EXT_USER_PRESENCE_EXTENSION_NAME);
 #ifdef XR_USE_PLATFORM_EGL
         egl |= !strcmp(known[i].extensionName, XR_MNDX_EGL_ENABLE_EXTENSION_NAME);
 #endif
     }
-    if (!opengl || (vr.egl && !egl)) {
-        fprintf(stderr, "OpenXR: the runtime has no support for OpenGL%s\n",
-                opengl ? " with EGL. Try SDL_VIDEO_DRIVER=x11" : "");
-        return false;
-    }
-    const char *names[] = {XR_KHR_OPENGL_ENABLE_EXTENSION_NAME,
+    if (!opengl)
+        return fail("The runtime has no support for OpenGL");
+    if (vr.egl && !egl)
+        return fail("The runtime needs X11. Try SDL_VIDEO_DRIVER=x11");
+    const char *names[3] = {XR_KHR_OPENGL_ENABLE_EXTENSION_NAME};
+    int used = 1;
 #ifdef XR_USE_PLATFORM_EGL
-                           XR_MNDX_EGL_ENABLE_EXTENSION_NAME
+    if (vr.egl)
+        names[used++] = XR_MNDX_EGL_ENABLE_EXTENSION_NAME;
 #endif
-    };
+    if (presence)
+        names[used++] = XR_EXT_USER_PRESENCE_EXTENSION_NAME;
     XrInstanceCreateInfo info = {.type = XR_TYPE_INSTANCE_CREATE_INFO,
                                  .applicationInfo = {.applicationName = "Terra Nova",
                                                      .applicationVersion = 1,
                                                      .apiVersion = XR_API_VERSION_1_0},
-                                 .enabledExtensionCount = vr.egl ? 2 : 1,
+                                 .enabledExtensionCount = used,
                                  .enabledExtensionNames = names};
     if (!check(xrCreateInstance(&info, &vr.instance), "No connection to the runtime")) {
         fputs("SteamVR writes the reason to logs/xrclient_terranova.txt of Steam.\n", stderr);
@@ -155,7 +172,21 @@ static bool open_instance(void)
     }
     XrSystemGetInfo system = {.type = XR_TYPE_SYSTEM_GET_INFO,
                               .formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY};
-    return check(xrGetSystem(vr.instance, &system, &vr.system), "No headset");
+    if (!check(xrGetSystem(vr.instance, &system, &vr.system), "No headset"))
+        return false;
+    XrSystemUserPresencePropertiesEXT senses = {.type =
+                                                    XR_TYPE_SYSTEM_USER_PRESENCE_PROPERTIES_EXT};
+    XrSystemProperties headset = {.type = XR_TYPE_SYSTEM_PROPERTIES,
+                                  .next = presence ? &senses : NULL};
+    XrInstanceProperties runtime = {.type = XR_TYPE_INSTANCE_PROPERTIES};
+    vr.senses = XR_SUCCEEDED(xrGetSystemProperties(vr.instance, vr.system, &headset)) &&
+                senses.supportsUserPresence;
+    vr.present = true; // Until the runtime says otherwise
+    xrGetInstanceProperties(vr.instance, &runtime);
+    fprintf(stderr, "Headset: %s, %s\n", runtime.runtimeName, headset.systemName);
+    if (strstr(runtime.runtimeName, "SteamVR"))
+        wear_start();
+    return true;
 }
 
 static bool create_session(const void *binding)
@@ -201,10 +232,8 @@ static bool open_session(void)
     }
     Display *display = glXGetCurrentDisplay();
     GLXContext context = glXGetCurrentContext();
-    if (!display || !context) {
-        fputs("OpenXR: neither GLX nor EGL\n", stderr);
-        return false;
-    }
+    if (!display || !context)
+        return fail("Neither GLX nor EGL");
     int number = 0, screen = 0, count = 0, visual = 0;
     glXQueryContext(display, context, GLX_FBCONFIG_ID, &number);
     glXQueryContext(display, context, GLX_SCREEN, &screen);
@@ -294,9 +323,7 @@ static bool open_surface(Surface *s, const XrViewConfigurationView *view, int64_
     ok = ok && glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
     glGenFramebuffers(1, &s->target);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    if (!ok)
-        fputs("OpenXR: no framebuffer\n", stderr);
-    return ok;
+    return ok || fail("No framebuffer");
 }
 
 static bool open_surfaces(void)
@@ -307,9 +334,10 @@ static bool open_surfaces(void)
     if (!check(xrEnumerateViewConfigurationViews(vr.instance, vr.system,
                                                  XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 2,
                                                  &count, views),
-               "No stereo") ||
-        count != 2)
+               "No stereo"))
         return false;
+    if (count != 2)
+        return fail("No stereo");
     XrEnvironmentBlendMode modes[4];
     count = 0;
     xrEnumerateEnvironmentBlendModes(vr.instance, vr.system,
@@ -447,13 +475,14 @@ bool vr_open(Input *input)
     vr.guest = input->guest;
     vr.input = input;
     vr.point[0] = vr.point[1] = -1;
+    stereo_reset(); // The last frame may be from long ago.
     vr.window = SDL_GL_GetCurrentWindow();
     vr.context = SDL_GL_GetCurrentContext();
     // SDL uses GLX or EGL, depending on the driver for the window.
 #ifndef _WIN32
     vr.egl = SDL_EGL_GetCurrentDisplay() != NULL;
-    load_libraries();
 #endif
+    vr_load_libraries();
     vr.native = native_context();
     vr.active =
         open_instance() && open_session() && open_room() && open_surfaces() && open_actions();
@@ -502,16 +531,36 @@ static void release(void)
         move(i, 0);
 }
 
+/* Give the picture to the headset or back to the window. */
+static void show(bool on)
+{
+    if (vr.shown == on)
+        return;
+    vr.shown = on;
+    if (!on) {
+        release();
+        capture_look(&vr.guest->capture, (Look){0});
+    }
+    Menu *m = &vr.input->menu;
+    m->other_view = SDL_SetAtomicInt(&vr.guest->capture.original, m->other_view);
+    fprintf(stderr, "Picture: %s\n", on ? "headset" : "window");
+    menu_refresh(vr.input);
+}
+
 void vr_close(void)
 {
     if (vr.input) {
         release();
-        vr.input->menu.headset = false;
-        capture_look(&vr.guest->capture, (Look){0});
+        show(false);
+        vr.input->menu.headset = HEADSET_OFF;
+        SDL_SetAtomicInt(&vr.input->menu.wanted, HEADSET_OFF);
     }
+    wear_stop();
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     close_surface(&vr.surfaces[LEFT]);
     close_surface(&vr.surfaces[RIGHT]);
+    if (vr.session)
+        xrDestroySession(vr.session);
     if (vr.instance) {
         xrDestroyInstance(vr.instance); // With all that belongs to it
         keep_context();
@@ -519,9 +568,41 @@ void vr_close(void)
     memset(&vr, 0, sizeof vr);
 }
 
+/* The runtime ended it. The game goes on in the window. */
+static void lose(void)
+{
+    Input *input = vr.input;
+    vr_close();
+    SDL_strlcpy(input->menu.message, "The headset is gone", sizeof input->menu.message);
+    menu_refresh(input);
+}
+
+void vr_switch(Input *input)
+{
+    static const char *const names[] = {"VR headset off", "VR headset on", "VR headset auto"};
+    Menu *m = &input->menu;
+    int mode = SDL_GetAtomicInt(&m->wanted);
+    if (mode == (int)m->headset)
+        return;
+    const char *message = names[mode];
+    if (!mode)
+        vr_close();
+    else if (vr.active || vr_open(input))
+        m->headset = mode;
+    else
+        message = trouble;
+    SDL_strlcpy(m->message, message, sizeof m->message);
+    menu_refresh(input);
+}
+
 bool vr_active(void)
 {
     return vr.active;
+}
+
+bool vr_shown(void)
+{
+    return vr.shown;
 }
 
 static XrActionStateGetInfo state_of(int action, int hand)
@@ -665,12 +746,12 @@ static void change_state(XrSessionState state)
                                .primaryViewConfigurationType =
                                    XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO};
     vr.focused = state == XR_SESSION_STATE_FOCUSED;
+    vr.visible = vr.focused || state == XR_SESSION_STATE_VISIBLE;
     if (state == XR_SESSION_STATE_READY)
         vr.running = check(xrBeginSession(vr.session, &info), "The session does not start");
     else if (state == XR_SESSION_STATE_STOPPING) {
         vr.running = false;
         xrEndSession(vr.session);
-        capture_look(&vr.guest->capture, (Look){0});
     } else if (state == XR_SESSION_STATE_EXITING || state == XR_SESSION_STATE_LOSS_PENDING)
         vr.active = false;
 }
@@ -681,6 +762,8 @@ static void read_events(void)
     while (vr.active && xrPollEvent(vr.instance, &e) == XR_SUCCESS) {
         if (e.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED)
             change_state(((const XrEventDataSessionStateChanged *)&e)->state);
+        else if (e.type == XR_TYPE_EVENT_DATA_USER_PRESENCE_CHANGED_EXT)
+            vr.present = ((const XrEventDataUserPresenceChangedEXT *)&e)->isUserPresent;
         else if (e.type == XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING)
             vr.active = false;
         e = (XrEventDataBuffer){.type = XR_TYPE_EVENT_DATA_BUFFER};
@@ -772,7 +855,7 @@ static bool draw_eyes(XrTime time, XrCompositionLayerProjectionView layers[2])
 
 void vr_recenter(void)
 {
-    vr.recenter = true;
+    vr.recenter = vr.active;
 }
 
 /* Place a new local space at the current head position, keeping the horizon level.
@@ -809,6 +892,15 @@ static bool recenter(XrTime time)
     return true;
 }
 
+/* The sensor of SteamVR is quicker than what it tells through OpenXR. */
+static bool worn(void)
+{
+    Wear wear = wear_poll();
+    if (wear != WEAR_UNKNOWN)
+        return wear == WEAR_ON;
+    return vr.senses ? vr.present : vr.visible;
+}
+
 bool vr_frame(void)
 {
     vr.drawn = false;
@@ -816,11 +908,12 @@ bool vr_frame(void)
     read_events();
     keep_context();
     if (!vr.active) {
-        vr_close();
+        lose();
         return false;
     }
+    bool wear = worn();
     if (!vr.running) {
-        release();
+        show(false);
         return false;
     }
     XrFrameWaitInfo wait = {.type = XR_TYPE_FRAME_WAIT_INFO};
@@ -828,16 +921,19 @@ bool vr_frame(void)
     XrFrameBeginInfo begin = {.type = XR_TYPE_FRAME_BEGIN_INFO};
     if (!check(xrWaitFrame(vr.session, &wait, &state), "Lost") ||
         !check(xrBeginFrame(vr.session, &begin), "Lost")) {
-        vr_close();
+        lose();
         return false;
     }
     keep_context();
+    // Wait for the headset in any case, so that the runtime keeps the session.
+    bool used = vr.input->menu.headset != HEADSET_AUTO || wear;
+    show(used);
     if (vr.recenter) {
         vr.recenter = false;
         Menu *m = &vr.input->menu;
         SDL_strlcpy(m->message,
-                    recenter(state.predictedDisplayTime) ? "View centered"
-                                                         : "Could not center the view",
+                    used && recenter(state.predictedDisplayTime) ? "View centered"
+                                                                 : "Could not center the view",
                     sizeof m->message);
         m->dirty = true;
     }
@@ -847,7 +943,7 @@ bool vr_frame(void)
                                           .viewCount = 2,
                                           .views = views};
     const XrCompositionLayerBaseHeader *layers[] = {(const XrCompositionLayerBaseHeader *)&layer};
-    vr.drawn = state.shouldRender && draw_eyes(state.predictedDisplayTime, views);
+    vr.drawn = used && state.shouldRender && draw_eyes(state.predictedDisplayTime, views);
     if (!vr.drawn)
         release();
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -860,7 +956,7 @@ bool vr_frame(void)
     bool ended = check(xrEndFrame(vr.session, &end), "Lost");
     keep_context();
     if (!ended) {
-        vr_close();
+        lose();
         return false;
     }
     return vr.drawn;

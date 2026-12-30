@@ -103,7 +103,7 @@ static void check_menu(Input *in)
     key(in, SDL_SCANCODE_ESCAPE);
     assert(!m->open && g->key_write == keys);
 
-    m->headset = true;
+    m->headset = HEADSET_ON;
     tap(in, SDL_GAMEPAD_BUTTON_GUIDE);
     for (int i = 0; i < 4; i++)
         tap(in, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
@@ -164,6 +164,32 @@ static void check_desktop(Guest *g)
     unsigned keys = g->key_write;
     key(&in, SDL_SCANCODE_F7);
     assert(SDL_AudioDevicePaused(s->device) && !SDL_GetAudioStreamQueued(s->samples));
+    // The menu asks for a mode, and the window changes it between frames.
+    Menu *m = &in.menu;
+    click(&in, 200, 3);
+    assert(m->page == GRAPHICS && m->items[0] == RENDERER && m->items[2] == SWITCH);
+    click(&in, 200, 2);
+    assert(SDL_GetAtomicInt(&m->wanted) == HEADSET_ON && m->headset == HEADSET_OFF);
+    key(&in, SDL_SCANCODE_RIGHT);
+    assert(SDL_GetAtomicInt(&m->wanted) == HEADSET_AUTO);
+    m->headset = HEADSET_AUTO;
+    menu_refresh(&in);
+    assert(m->items[0] == RENDERER && m->items[m->row] == SWITCH);
+    key(&in, SDL_SCANCODE_LEFT);
+    m->headset = HEADSET_ON;
+    menu_refresh(&in);
+    assert(m->items[0] == FULL_SCREEN && m->items[m->row] == SWITCH);
+    key(&in, SDL_SCANCODE_ESCAPE);
+    assert(m->page == MAIN && m->items[m->row] == GRAPHICS);
+    for (int i = 0; i < 3; i++)
+        key(&in, SDL_SCANCODE_DOWN);
+    key(&in, SDL_SCANCODE_RETURN);
+    assert(m->page == HEADSET);
+    // It is switched off or goes away while its page is open.
+    m->headset = HEADSET_OFF;
+    menu_refresh(&in);
+    assert(m->page == MAIN && m->row < m->count);
+    SDL_SetAtomicInt(&m->wanted, HEADSET_OFF);
     click(&in, 200, 4);
     assert(in.menu.page == SOUND);
     click(&in, 200, 0);

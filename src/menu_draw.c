@@ -60,6 +60,7 @@ static const char *const labels[] = {
     [BACK] = "Back",
     [RESET] = "Reset controls",
     [RECENTER] = "Recenter",
+    [SWITCH] = "VR headset",
     [RENDERER] = "3D view",
     [FULL_SCREEN] = "Full screen",
     [MUTE] = "Mute",
@@ -80,7 +81,7 @@ static const char *const hints[][2] = {
     [CONTINUE] = {"Return to Terra Nova.", "Start or F12 also resumes."},
     [SAVE] = {"Save the current moment."},
     [LOAD] = {"Resume a saved moment."},
-    [GRAPHICS] = {"Choose the original or", "enhanced 3D view."},
+    [GRAPHICS] = {"3D view, full screen and", "the VR headset."},
     [SOUND] = {"Set music and effects", "volume separately."},
     [CONTROLS] = {"Adjust both sticks and", "the speed of the cursor."},
     [HEADSET] = {"Adjust aim, the style of", "the suit and sizes."},
@@ -97,6 +98,7 @@ static const char *const hints[][2] = {
     [STYLE] = {"A helmet faces ahead or", "turns with your head."},
     [COCKPIT] = {"30% is a real helmet.", "Larger is less tight."},
     [POINTER] = {"Manual uses the mouse", "or gamepad to aim."},
+    [SWITCH] = {"Auto uses the window", "while you take it off."},
     [RECENTER] = {"Face forward, then", "select to set the center."},
     [RESET] = {"Restore the four gamepad", "settings above."},
     [MUTE] = {"Silence both streams.", "Volume levels are kept."},
@@ -260,9 +262,14 @@ static void value_text(Input *in, MenuItem item, char out[24])
 {
     static const char *const pointer[] = {"Head", "Right hand", "Manual"};
     static const char *const style[] = {"Cockpit", "Helmet", "On head", "No helmet"};
+    static const char *const mode[] = {"Off", "On", "Auto"};
     static const char *const pitch[] = {"Inverted", "Off", "Normal"};
     if (item == TOPIC) {
         snprintf(out, 24, "< %s >", help[in->menu.topic].title);
+        return;
+    }
+    if (item == SWITCH) {
+        snprintf(out, 24, "< %s >", mode[in->menu.headset]);
         return;
     }
     if (item >= SETTING_COUNT) {
@@ -451,8 +458,6 @@ static bool paint(Input *in, int width)
         glGenTextures(1, &texture);
     glBindTexture(GL_TEXTURE_2D, texture);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
-                    in->menu.headset ? GL_LINEAR : GL_NEAREST);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, MENU_H, 0, GL_RGBA, GL_UNSIGNED_BYTE,
                  surface->pixels);
     SDL_DestroySurface(surface);
@@ -502,6 +507,8 @@ void menu_draw(Input *in, int width, int height, const Eye *eye)
         painted = logical;
         in->menu.dirty = false;
     }
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, eye ? GL_LINEAR : GL_NEAREST);
     glViewport(0, 0, width, height);
     if (eye)
         stereo_overlay(eye, texture, (float)MENU_W / MENU_H);

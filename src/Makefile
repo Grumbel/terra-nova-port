@@ -11,6 +11,11 @@ SYSTEM_CFLAGS = -D__USE_MINGW_ANSI_STDIO=1 -D_FILE_OFFSET_BITS=64
 SYSTEM_LIBS = -lopengl32
 else
 PACKAGES += x11
+# Optional, for the proximity sensor of SteamVR
+ifeq (0,$(shell $(PKG_CONFIG) --exists openvr; echo $$?))
+SYSTEM_CFLAGS += -DHAVE_OPENVR $(patsubst -I%,-isystem %,$(shell $(PKG_CONFIG) --cflags openvr))
+SYSTEM_LIBS += $(shell $(PKG_CONFIG) --libs openvr)
+endif
 endif
 CFLAGS ?= -O2 -g
 ALL_CFLAGS = -std=gnu17 -Wall -Wextra -MMD -MP $(SYSTEM_CFLAGS) $(shell $(PKG_CONFIG) --cflags $(PACKAGES)) $(CFLAGS)

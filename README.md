@@ -34,7 +34,7 @@ To save a game, click on the locker at the top left of your quarters.
 The description may stay empty.
 
 - `--fullscreen` starts in full screen. Alt+Enter switches.
-- `--vr` plays with a headset, see below.
+- `--vr` starts with a headset, see below. The port menu can switch it, too.
 - `--original` starts with the 3D view as the game draws it. Alt+O switches.
 - `--saves DIR`, `--cd FILE` and `--soundfont FILE` choose other files.
 - `--load-state FILE` resumes a savestate at startup.
@@ -75,7 +75,19 @@ Choose **Game options** in the port menu to send O to the game.
 ## Headset
 
 Start the OpenXR runtime, such as SteamVR or Monado, and then the port with
-`--vr`. Each suit has its own cockpit. The Standard suit has a ribbed
+`--vr`, or choose **VR headset** under **Graphics** in the port menu at any
+time.
+
+- **Off** plays in the window.
+- **On** plays in the headset.
+- **Auto** follows the headset. Take it off and the game goes on in the
+  window. Put it back on and the picture returns to it.
+
+The choice is for this run and is not kept. If the headset does not start,
+the menu shows the reason. Under Wayland, SteamVR needs `--vr` or
+`SDL_VIDEO_DRIVER=x11` at the start of the port.
+
+Each suit has its own cockpit. The Standard suit has a ribbed
 visor, the Scout has a wide silver frame and the Heavy has a reinforced
 green shell. Look up for the compass and gauges, or down for squad
 communications, the map and weapon status. Press B on the keyboard to put
@@ -132,11 +144,12 @@ with Xbox labels as the fallback. **Help** has more pages for the
 keyboard, cockpit, squad orders and saving.
 
 - **Save** and **Load** take you to the savestates below.
-- **Graphics** switches full screen and the desktop 3D view.
+- **Graphics** switches full screen, the desktop 3D view and the VR
+  headset.
 - **Sound** adjusts effects, speech and MIDI music when available.
 - **Controls** adjusts turning, vertical look, stick dead zone and cursor
   speed. At 100% the cursor can travel one screen width per second.
-- **Headset** lets you recenter while facing forward, choose how to aim
+- **Headset**, while it is on or in auto mode, lets you recenter while facing forward, choose how to aim
   and the style of the suit, and set the sizes of the world and the
   cockpit. At 100% each terrain cell spans six metres and the displays
   sit about a metre away. Lower **Cockpit size** for a closer fit. A
@@ -144,7 +157,7 @@ keyboard, cockpit, squad orders and saving.
   sight, the floating screens and the menu stay the same size. **Suit
   style** is described above.
 
-Menu changes are saved immediately. Command-line overrides and window
+Menu changes are saved immediately, except for **VR headset**. Command-line overrides and window
 shortcuts apply to the current run.
 
 ## Savestates
@@ -168,8 +181,8 @@ checks the executable and state format before loading.
 
 - OpenGL 3.3 is required, also for the original view.
 - The far ground is visible further away than in the game.
-- The headsets of 1996, which the game knows, are not supported. `--vr` is for
-  those of today.
+- The headsets of 1996, which the game knows, are not supported, only those
+  of today.
 - Only the first two axes of the joystick exist for the game. The gamepad
   uses keys for the rest.
 

@@ -185,6 +185,23 @@ shell. The runtime also takes an old OpenGL error for its own, so none is left
 when it is called. It writes its reasons to `logs/xrclient_terranova.txt` of
 Steam. While the headset is in standby, it asks for no pictures.
 
+The menu only notes the mode it wants, as a button of the controllers can
+arrive in the middle of a frame. `vr_switch` opens or closes the session
+between frames. In auto mode the session stays, and `vr_frame` goes on
+waiting for the headset and submits no picture while nobody wears it.
+`worn` takes the first of these that is known:
+
+1. On SteamVR, the proximity sensor through OpenVR, or standby for a headset
+   without one. A second client in the process of the session would make
+   SteamVR drop it, so `wear.c` starts the program again with
+   `--openvr-wear`, which reports through a pipe. The sensor counts once it
+   has been covered. The Windows build does not have this.
+2. The extension `XR_EXT_user_presence`.
+3. Whether the session is visible.
+
+The window and the headset each keep their own choice between the enhanced
+and the original 3D view.
+
 ### Cells near the camera
 
 | Address | |
