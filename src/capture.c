@@ -684,8 +684,10 @@ static float depth_from(const uint8_t *inverse)
     return i > 0 ? 65536.0f / i : 0;
 }
 
-/* The game has the place on the screen, the distance on its stack and the size
-   in cells. The place is the foot, or the hot spot if the image has one. */
+/* The game has the size in cells, and the distance on its stack. The place is
+   the foot, or the hot spot if the image has one. The game also has it on the
+   screen, but up to a pixel too high, and the error changes as the camera
+   moves. So project it again, with the matrix that the ground gets. */
 static void place_image(Guest *g, const Registers *r)
 {
     Capture *c = &g->capture;
@@ -696,32 +698,36 @@ static void place_image(Guest *g, const Registers *r)
     if (!stack || !image || !object || fix_raw(stack + 8) <= 0 || !get16(image + 8))
         return;
     float half_x = fix(data(g, VIEW_HALF)), half_y = fix(data(g, VIEW_HALF + 4));
-    float center_x = fix(data(g, VIEW_CENTER)), center_y = fix(data(g, VIEW_CENTER + 4));
     // Column, row and height become row, minus height and column.
-    float world[3] = {fix(object + 0x13), -fix(object + 0x17), fix(object + 0xf)}, z = 0;
+    float world[3] = {fix(object + 0x13), -fix(object + 0x17), fix(object + 0xf)};
+    float place[3] = {0};
     for (int i = 0; i < 3; i++)
-        z += (world[i] - s->position[i]) * s->matrix[i][2];
+        for (int j = 0; j < 3; j++)
+            place[j] += (world[i] - s->position[i]) * s->matrix[i][j];
+    float z = place[2];
     if (z <= 0)
         return;
     int iw = get16(image + 8), ih = get16(image + 10);
     int hot_x = (int16_t)get16(image + 16), hot_y = (int16_t)get16(image + 18);
     double scale = (double)(int32_t)r->edi / fix_raw(stack + 8) / 65536;
-    float width = fix_raw(data(g, ZOOM_X)) * scale;
-    float height = fix_raw(data(g, ZOOM_Y)) * scale * ih / iw;
-    float x = fix(stack + 4), y = fix(stack);
-    if (hot_x || hot_y) {
-        x -= width * hot_x / iw;
-        y -= height * hot_y / ih;
-    } else {
-        x -= width / 2;
-        y -= height;
-    }
-    c->image.x = (x - center_x) / half_x * z;
-    c->image.y = (center_y - y) / half_y * z;
+    c->image.width = fix_raw(data(g, ZOOM_X)) * scale / half_x * z;
+    c->image.height = fix_raw(data(g, ZOOM_Y)) * scale * ih / iw / half_y * z;
+    bool hot = hot_x || hot_y;
+    c->image.x = place[0] - c->image.width * (hot ? (float)hot_x / iw : 0.5f);
+    c->image.y = place[1] + c->image.height * (hot ? (float)hot_y / ih : 1);
     c->image.z = z;
-    c->image.width = width / half_x * z;
-    c->image.height = height / half_y * z;
+    c->image.rooted = !hot && object[1] == 0; // Plants and rocks
     c->image.known = true;
+}
+
+/* Empty rows below the picture */
+static int empty_rows(const SceneTexture *t)
+{
+    int count = 0;
+    if (t->transparent)
+        for (int i = t->width * t->height - 1; i >= 0 && !t->pixels[i]; i--)
+            count++;
+    return count / t->width;
 }
 
 static void add_image(Guest *g, const Registers *r)
@@ -741,6 +747,8 @@ static void add_image(Guest *g, const Registers *r)
     if (!v)
         return;
     float w = get16(image + 8), h = get16(image + 10);
+    if (c->image.rooted) // Otherwise the trunk ends above the ground.
+        c->image.y -= c->image.height * empty_rows(&c->assets->textures[texture]) / h;
     for (int i = 0; i < 4; i++) {
         bool right = i == 1 || i == 2, low = i >= 2;
         v[i] = (SceneVertex){c->image.x + right * c->image.width,

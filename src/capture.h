@@ -43,7 +43,7 @@ typedef struct {
     SceneAssets *assets;
     struct { // The image being drawn
         float x, y, z, width, height;
-        bool known;
+        bool known, rooted; // Rooted ones stand on the ground.
     } image;
     KnownImage images[1024]; // Of this frame
     bool figure;             // Between start and end of a person in armor

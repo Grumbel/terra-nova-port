@@ -139,6 +139,11 @@ three small cameras (B) work alike with colors FD to FB.
 - Haze changes smoothly between the lines. The distances are in `haze_stops`.
 - Ground is drawn from the grids without buffers. Walls close the gap between
   the grids, whose heights differ in the arena.
+- Images are projected again from the position of the object. `69a60` puts them
+  up to a pixel too high, more towards the bottom of the view, so that trees
+  float and shake against the ground when the camera moves. The game hides
+  this with whole pixels and by drawing one row lower. Empty rows below plants
+  and rocks go into the ground.
 - All parts of a person get one distance, so that the order of the game stays.
 - Lines and dots are as thick as a pixel of the game.
 - A blend table becomes the color and opacity that come closest.
