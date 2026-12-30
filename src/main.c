@@ -484,8 +484,11 @@ int main(int argc, char **argv)
     const char *root_source = optind < own ? "argument" : "TERRANOVA_DATA";
     char config_file[1100];
     const char *config = user_dir(USER_CONFIG), *state = user_dir(USER_STATE);
-    if (!config || !state || !game_directory(dos->root, sizeof dos->root, data, &root_source))
-        return 1;
+    if (!config || !state || !game_directory(dos->root, sizeof dos->root, data, &root_source)) {
+        if (paths)
+            user_dirs_show(stdout);
+        return !paths;
+    }
     if (SDL_strlcpy(dos->saves, state, sizeof dos->saves) >= sizeof dos->saves) {
         fprintf(stderr, "Too long path: %s\n", state);
         return 1;

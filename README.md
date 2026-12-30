@@ -22,7 +22,8 @@ the page, and `nix/site.nix` builds it and the download.
 
 The directory is the one that has `TNOVA` and `_ISO` in it. Without it, the
 port looks in the default Steam library, or in `$TERRANOVA_DATA`. For work on
-the code, use `nix develop` and `make -C src`.
+the code, use `nix develop`: `terranova-build` builds, `terranova-run` builds and starts it and `terranova-run-gdb` does so in
+the debugger; the files go to `/tmp/terranova-build` or `$TERRANOVA_BUILD_DIR`.
 
 The startup log lists the paths in use, the display and audio drivers and
 connected gamepads. By default, saves and the game's own `TNOVA/TN.CFG`

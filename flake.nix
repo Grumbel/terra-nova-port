@@ -37,28 +37,35 @@
       };
     in {
       devShells = forLinux (system:
-        let pkgs = nixpkgs.legacyPackages.${system};
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+          dev = import ./nix/dev-commands.nix {
+            inherit pkgs;
+            game = "terranova";
+            libraries = [ pkgs.libuuid pkgs.libglvnd pkgs.vulkan-loader ];
+            build = ''
+              make -C "$source/src" BUILD="$build" -j"''${NIX_BUILD_CORES:-8}" "$@"
+            '';
+          };
         in {
           default = pkgs.mkShell {
             inputsFrom = [ self.packages.${system}.terranova ];
-            shellHook = ''
-              export LD_LIBRARY_PATH=${vrLibraries pkgs}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+            shellHook = dev.shellHook + ''
+              export TERRANOVA_SOUNDFONT="''${TERRANOVA_SOUNDFONT-${pkgs.soundfont-generaluser-gs}/share/soundfonts/GeneralUser-GS.sf2}"
             '';
-            packages = [
-              pkgs.gdb
+            packages = dev.packages ++ [
               pkgs.imagemagick
               (pkgs.python3.withPackages (p: [ p.capstone p.numpy p.pillow ]))
             ];
           };
         });
 
-      checks = forLinux (system: {
-        inherit (self.packages.${system}) terranova;
-        version = nixpkgs.legacyPackages.${system}.runCommand "terranova-version" { } ''
-          test "$(${self.packages.${system}.terranova}/bin/terranova --version)" = "terranova ${version}"
-          touch $out
-        '';
-      });
+      checks = forLinux (system:
+        let pkgs = nixpkgs.legacyPackages.${system};
+        in self.packages.${system} // import ./nix/checks.nix {
+          inherit pkgs self version;
+          programs = { terranova = self.packages.${system}.terranova; };
+        });
 
       packages = forLinux (system:
         let
