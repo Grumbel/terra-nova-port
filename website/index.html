@@ -98,7 +98,7 @@ footer {
 
 <h1 id="top">Terra<span> Redux</span></h1>
 <p class="lede">The 1996 squad shooter <em>Terra Nova: Strike Force Centauri</em>, with a sharper 3D view and VR support.</p>
-<p>The original DOS program runs in an emulated CPU. The port replaces DOS, the graphics card, the sound card, the mouse and the joystick, and draws the 3D view with OpenGL at the resolution of the window. <code>Alt+O</code> switches back to the view as the game draws it.</p>
+<p>The original DOS program runs in an emulated CPU. The port replaces DOS, the graphics card, the sound card, the mouse and the joystick, and draws the 3D view with OpenGL at the resolution of the window. <code>Alt+G</code> switches back to the view as the game draws it.</p>
 <p>You need your own copy of the game, version 1.09, for example from Steam. No game files are included.</p>
 
 <h2 id="download">Download</h2>
@@ -111,20 +111,20 @@ footer {
 
 <details open>
   <summary>Windows</summary>
-  <p>Extract the ZIP. If Steam has the game under <code>C:\Program Files (x86)\Steam</code>, start <code>terranova.bat</code>. Otherwise drag the game's folder, the one with <code>TNOVA</code> and <code>_ISO</code> in it, onto <code>terranova.bat</code>. Your graphics driver has to provide OpenGL 3.3. Saves go to <code>%APPDATA%\terranova\state</code>, settings to <code>%APPDATA%\terranova\config</code>, and the installation of the game stays untouched.</p>
+  <p>Extract the ZIP and start <code>terranova.bat</code>. If the game is not found under <code>C:\Program Files (x86)\Steam</code>, a window asks for its folder, the one with <code>TNOVA</code> and <code>_ISO</code> in it, and remembers it. You can also drag the game's folder onto <code>terranova.bat</code>. Your graphics driver has to provide OpenGL 3.3. Saves go to <code>%APPDATA%\terranova\state</code>, settings to <code>%APPDATA%\terranova\config</code>, and the installation of the game stays untouched.</p>
 </details>
 <details>
   <summary>Linux</summary>
   <p>Run it straight from the source with Nix:</p>
   <pre>nix run github:Grumbel/terra-nova-port -- "/path/to/Terra Nova Strike Force Centauri"</pre>
-  <p>Without a path the port looks in the default Steam library, or in <code>$TERRANOVA_DATA</code>.</p>
+  <p>Without a path the port looks in <code>$TERRANOVA_DATA</code> and the default Steam library, or asks for it in a window and remembers it.</p>
 </details>
 
 <h2>VR</h2>
 <p>Start your OpenXR runtime, such as SteamVR, and then the port with <code>--vr</code>, or turn the headset on, off or to auto in the port menu under Graphics. Each suit has its own cockpit, and you can choose a close-fitting helmet or only floating screens instead. Look up for the compass and gauges, down for squad communications, the map and weapon status. Aim by looking, with the right controller, or with mouse or gamepad.</p>
 
 <h2>Controls and saving</h2>
-<p>Play with keyboard and mouse or a gamepad. The left stick walks, the right stick turns and looks, the right trigger fires and the D-pad picks weapons. Hold LB for squad orders. <code>F12</code>, <code>F7</code>, Start or Guide opens the port menu with savestates, graphics, sound, controls and headset settings.</p>
+<p>Play with keyboard and mouse or a gamepad. The left stick walks, the right stick turns and looks, the right trigger fires and the D-pad picks weapons. Hold RB for squad orders. <code>F12</code>, <code>F7</code>, Start or Guide opens the port menu with savestates, graphics, sound, controls and headset settings.</p>
 <p>You can save at any time, also during a mission, with a picture of each state.</p>
 <p>The <a href="https://github.com/Grumbel/terra-nova-port#readme">manual</a> lists all controls and options.</p>
 
