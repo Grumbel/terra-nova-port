@@ -151,7 +151,7 @@ static bool open_instance(void)
     if (!opengl)
         return fail("The runtime has no support for OpenGL");
     if (vr.egl && !egl)
-        return fail("The runtime needs X11. Try SDL_VIDEO_DRIVER=x11");
+        return fail("The runtime is too old for a Wayland window");
     const char *names[3] = {XR_KHR_OPENGL_ENABLE_EXTENSION_NAME};
     int used = 1;
 #ifdef XR_USE_PLATFORM_EGL
@@ -472,6 +472,8 @@ static bool open_room(void)
 
 bool vr_open(Input *input)
 {
+    /* The player looks at the headset, whatever window has the focus. */
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     vr.guest = input->guest;
     vr.input = input;
     vr.point[0] = vr.point[1] = -1;
@@ -759,7 +761,8 @@ static void change_state(XrSessionState state)
 static void read_events(void)
 {
     XrEventDataBuffer e = {.type = XR_TYPE_EVENT_DATA_BUFFER};
-    while (vr.active && xrPollEvent(vr.instance, &e) == XR_SUCCESS) {
+    XrResult result = XR_SUCCESS;
+    while (vr.active && (result = xrPollEvent(vr.instance, &e)) == XR_SUCCESS) {
         if (e.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED)
             change_state(((const XrEventDataSessionStateChanged *)&e)->state);
         else if (e.type == XR_TYPE_EVENT_DATA_USER_PRESENCE_CHANGED_EXT)
@@ -767,6 +770,9 @@ static void read_events(void)
         else if (e.type == XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING)
             vr.active = false;
         e = (XrEventDataBuffer){.type = XR_TYPE_EVENT_DATA_BUFFER};
+    }
+    if (XR_FAILED(result)) { // It has crashed.
+        vr.active = false;
     }
 }
 

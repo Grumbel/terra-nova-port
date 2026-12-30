@@ -84,8 +84,7 @@ time.
   window. Put it back on and the picture returns to it.
 
 The choice is for this run and is not kept. If the headset does not start,
-the menu shows the reason. Under Wayland, SteamVR needs `--vr` or
-`SDL_VIDEO_DRIVER=x11` at the start of the port.
+the menu shows the reason.
 
 Each suit has its own cockpit. The Standard suit has a ribbed
 visor, the Scout has a wide silver frame and the Heavy has a reinforced

@@ -533,8 +533,6 @@ int main(int argc, char **argv)
         fprintf(stderr, "%s: %s\n", dos->saves, SDL_GetError());
         return 1;
     }
-    if (h->headset && !headless) // Runtimes know GLX best. Wayland needs EGL.
-        SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "x11,wayland");
     if (headless) { // Shots need a window, but no screen.
 #ifndef _WIN32 // Windows has no OpenGL there, so its window is just hidden.
         SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
