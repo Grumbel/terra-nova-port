@@ -391,7 +391,7 @@ static void deliver(Guest *g)
 {
     if (g->key_read != g->key_write)
         g->irqs |= 2;
-    if (!(g->irqs & 1u << 12) && mouse_event(g))
+    if (!(g->irqs & 1u << 12) && mouse_report(g))
         g->irqs |= 1u << 12;
     schedule(g);
     unsigned ready = g->irqs & ~(g->masks[0] | g->masks[1] << 8);

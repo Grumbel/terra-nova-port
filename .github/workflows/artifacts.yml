@@ -1,0 +1,76 @@
+# SPDX-FileCopyrightText: Ingo Ruhnke
+#
+# Build the Windows download (`.#release-win64`, nix/site.nix) and the
+# website. Every run uploads both as Actions artifacts. On master the download
+# also replaces the one on the rolling `continuous` release, and
+# https://terraredux.github.io is asked to redeploy.
+#
+# The repository secret SITE_DISPATCH_TOKEN is a fine-grained token for
+# terraredux/terraredux.github.io with "Actions: read and write". Without it
+# the site picks up the release on its next nightly run.
+
+name: artifacts
+
+on:
+  push:
+    branches: [master]
+    paths-ignore: ["website/**"]   # page-only edits: website.yml
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: artifacts-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # release assets (master only)
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # self.revCount for the version
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build
+        run: |
+          nix build -L .#release-win64 --out-link release
+          nix build -L .#site --out-link site
+          ls -l release/ site/
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: terranova-win64
+          path: release/
+          if-no-files-found: error
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: website
+          path: |
+            site/
+            !site/downloads/*.zip
+          retention-days: 14
+
+      - name: Publish to the continuous release
+        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: nix run .#publish-build -- continuous release
+
+      - name: Redeploy the website
+        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::SITE_DISPATCH_TOKEN not set; the website updates nightly."
+            exit 0
+          fi
+          gh workflow run pages.yml -R terraredux/terraredux.github.io --ref master \
+            || echo "::warning::Could not trigger the website deploy."

@@ -2,13 +2,21 @@
 
 PREFIX ?= /usr/local
 BUILD ?= build
-PACKAGES = sdl3 epoxy openxr x11 unicorn fluidsynth libzstd zlib
+PKG_CONFIG ?= pkg-config
+PACKAGES = sdl3 epoxy openxr unicorn fluidsynth libzstd zlib
+ifneq (,$(findstring mingw,$(shell $(CC) -dumpmachine)))
+EXE = .exe
+SYSTEM_CFLAGS = -D__USE_MINGW_ANSI_STDIO=1 -D_FILE_OFFSET_BITS=64
+SYSTEM_LIBS = -lopengl32
+else
+PACKAGES += x11
+endif
 CFLAGS ?= -O2 -g
-ALL_CFLAGS = -std=gnu17 -Wall -Wextra -MMD -MP $(shell pkg-config --cflags $(PACKAGES)) $(CFLAGS)
-LIBS = $(shell pkg-config --libs $(PACKAGES)) -lm
+ALL_CFLAGS = -std=gnu17 -Wall -Wextra -MMD -MP $(SYSTEM_CFLAGS) $(shell $(PKG_CONFIG) --cflags $(PACKAGES)) $(CFLAGS)
+LIBS = $(shell $(PKG_CONFIG) --libs $(PACKAGES)) $(SYSTEM_LIBS) -lm
 OBJECTS = $(patsubst %.c,$(BUILD)/%.o,$(wildcard *.c))
 
-$(BUILD)/terranova: $(OBJECTS)
+$(BUILD)/terranova$(EXE): $(OBJECTS)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
 
 $(BUILD)/%.o: %.c Makefile
@@ -27,7 +35,7 @@ check: $(BUILD)/controls $(BUILD)/nearby $(BUILD)/state $(BUILD)/unicorn
 	$(BUILD)/controls
 	$(BUILD)/unicorn
 
-install: $(BUILD)/terranova
+install: $(BUILD)/terranova$(EXE)
 	install -Dm755 $< $(PREFIX)/bin/terranova
 
 clean:

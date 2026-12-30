@@ -1,5 +1,7 @@
 /local/
 /result
 /result-*
+/release
+/site
 /src/build/
 __pycache__/

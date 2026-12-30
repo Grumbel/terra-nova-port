@@ -1,10 +1,20 @@
-# Terra Nova: Strike Force Centauri for Linux
+# Terra Nova: Strike Force Centauri for Linux and Windows
 
-Runs the DOS game from 1996 on Linux with SDL3, and draws its 3D view with
+Runs the DOS game from 1996 on Linux and Windows with SDL3, and draws its 3D view with
 OpenGL in the resolution of the window. The original program runs in an
 emulated CPU, and this port replaces DOS, the graphics card, the sound card,
 the mouse and the joystick. You need the game, version 1.09, for example from
 Steam. This repository holds none of its files.
+
+## Windows
+
+Download the ZIP from <https://terraredux.github.io>. Extract it and drag the
+game's directory onto `terranova.bat`. Saves are kept in
+`%LOCALAPPDATA%\terranova` and settings in `%APPDATA%\terranova`.
+
+It is cross-compiled on Linux: `nix build .#terranova-win64`, and
+`nix run .#terranova-win64 -- DIRECTORY` runs it under Wine. `website/` holds
+the page, and `nix/site.nix` builds it and the download.
 
 ## Start
 

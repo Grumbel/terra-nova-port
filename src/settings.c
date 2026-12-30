@@ -1,5 +1,6 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
 #include "input.h"
+#include "platform.h"
 #include <errno.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -77,9 +78,12 @@ static bool save(const Menu *m)
     if (fd < 0)
         return false;
     bool ok = true;
-    for (int i = 0; i < SETTING_COUNT && ok; i++)
-        ok = dprintf(fd, "%s = %d\n", options[i].key, m->settings[i]) > 0;
-    if (!close(fd) && ok && !rename(path, m->config))
+    for (int i = 0; i < SETTING_COUNT && ok; i++) {
+        char line[96];
+        int n = snprintf(line, sizeof line, "%s = %d\n", options[i].key, m->settings[i]);
+        ok = write(fd, line, n) == n;
+    }
+    if (!close(fd) && ok && !replace_file(path, m->config))
         return true;
     int error = errno;
     unlink(path);

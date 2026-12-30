@@ -1,14 +1,21 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
 #include "vr.h"
 #include "menu.h"
+#define XR_USE_GRAPHICS_API_OPENGL
+#ifdef _WIN32
+#include "platform.h"
+#include <unknwn.h>
+#include <epoxy/wgl.h>
+#define XR_USE_PLATFORM_WIN32
+#else
+#include <dlfcn.h>
 #include <epoxy/egl.h>
 #include <epoxy/glx.h>
-#define XR_USE_GRAPHICS_API_OPENGL
 #define XR_USE_PLATFORM_XLIB
 #define XR_USE_PLATFORM_EGL
+#endif
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
-#include <dlfcn.h>
 
 enum { LEFT, RIGHT, HANDS, MAX_IMAGES = 8, SAMPLES = 4 };
 
@@ -70,6 +77,7 @@ static bool check(XrResult result, const char *what)
     return false;
 }
 
+#ifndef _WIN32
 /* The runtime of SteamVR needs these and finds them only by name, which fails
    on NixOS. One that is already loaded will do, and the Nix package has them in
    its RUNPATH. Elsewhere a failure is harmless. */
@@ -80,6 +88,7 @@ static void load_libraries(void)
     for (unsigned i = 0; i < SDL_arraysize(names); i++)
         dlopen(names[i], RTLD_NOW | RTLD_GLOBAL);
 }
+#endif
 
 /* The runtime shares our OpenGL context. That of SteamVR takes an old error for
    one of its own, and drops pictures. */
@@ -91,7 +100,11 @@ static void clear_errors(void)
 
 static void *native_context(void)
 {
+#ifdef _WIN32
+    return wglGetCurrentContext();
+#else
     return vr.egl ? (void *)eglGetCurrentContext() : (void *)glXGetCurrentContext();
+#endif
 }
 
 /* It may also leave another context current, which SDL would not notice. */
@@ -115,14 +128,20 @@ static bool open_instance(void)
     bool opengl = false, egl = false;
     for (uint32_t i = 0; i < count; i++) {
         opengl |= !strcmp(known[i].extensionName, XR_KHR_OPENGL_ENABLE_EXTENSION_NAME);
+#ifdef XR_USE_PLATFORM_EGL
         egl |= !strcmp(known[i].extensionName, XR_MNDX_EGL_ENABLE_EXTENSION_NAME);
+#endif
     }
     if (!opengl || (vr.egl && !egl)) {
         fprintf(stderr, "OpenXR: the runtime has no support for OpenGL%s\n",
                 opengl ? " with EGL. Try SDL_VIDEO_DRIVER=x11" : "");
         return false;
     }
-    const char *names[] = {XR_KHR_OPENGL_ENABLE_EXTENSION_NAME, XR_MNDX_EGL_ENABLE_EXTENSION_NAME};
+    const char *names[] = {XR_KHR_OPENGL_ENABLE_EXTENSION_NAME,
+#ifdef XR_USE_PLATFORM_EGL
+                           XR_MNDX_EGL_ENABLE_EXTENSION_NAME
+#endif
+    };
     XrInstanceCreateInfo info = {.type = XR_TYPE_INSTANCE_CREATE_INFO,
                                  .applicationInfo = {.applicationName = "Terra Nova",
                                                      .applicationVersion = 1,
@@ -158,6 +177,12 @@ static bool open_session(void)
                "OpenGL") ||
         !check(requirements(vr.instance, vr.system, &needs), "OpenGL"))
         return false;
+#ifdef _WIN32
+    return create_session(
+        &(XrGraphicsBindingOpenGLWin32KHR){.type = XR_TYPE_GRAPHICS_BINDING_OPENGL_WIN32_KHR,
+                                           .hDC = wglGetCurrentDC(),
+                                           .hGLRC = wglGetCurrentContext()});
+#else
     if (vr.egl) {
         EGLDisplay display = eglGetCurrentDisplay();
         EGLContext context = eglGetCurrentContext();
@@ -196,6 +221,7 @@ static bool open_session(void)
                                           .glxFBConfig = config,
                                           .glxDrawable = glXGetCurrentDrawable(),
                                           .glxContext = context});
+#endif
 }
 
 /* The colors of the game are for a usual screen, as in sRGB. OpenGL writes
@@ -423,9 +449,11 @@ bool vr_open(Input *input)
     vr.window = SDL_GL_GetCurrentWindow();
     vr.context = SDL_GL_GetCurrentContext();
     // SDL uses GLX or EGL, depending on the driver for the window.
+#ifndef _WIN32
     vr.egl = SDL_EGL_GetCurrentDisplay() != NULL;
-    vr.native = native_context();
     load_libraries();
+#endif
+    vr.native = native_context();
     vr.active =
         open_instance() && open_session() && open_room() && open_surfaces() && open_actions();
     if (!vr.active)

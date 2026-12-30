@@ -5,10 +5,12 @@
 #include "script.h"
 #include "stereo.h"
 #include "vr.h"
-#include <errno.h>
+#include "platform.h"
+#ifndef _WIN32
+#include <sys/utsname.h>
+#endif
 #include <getopt.h>
 #include <stdlib.h>
-#include <sys/utsname.h>
 
 typedef struct {
     Guest guest;
@@ -231,15 +233,29 @@ static bool directory(char *out, size_t size, const char *path, const char *vari
                       const char *fallback, const char *name, const char **source)
 {
     const char *base = getenv(variable), *home = getenv("HOME");
+#ifdef _WIN32
+    // XDG variables are honoured, but the usual places are those of Windows.
+    static const char *const places[][3] = {
+        {"XDG_CONFIG_HOME", "APPDATA", "terranova"},
+        {"XDG_STATE_HOME", "LOCALAPPDATA", "terranova"},
+        {"XDG_DATA_HOME", "ProgramFiles(x86)",
+         "Steam/steamapps/common/Terra Nova Strike Force Centauri"}};
+    for (unsigned i = 0; !path && !(base && absolute_path(base)) && i < SDL_arraysize(places); i++)
+        if (!strcmp(variable, places[i][0])) {
+            home = getenv(places[i][1]);
+            fallback = NULL;
+        }
+#endif
     int n;
     if (path)
         n = snprintf(out, size, "%s", path);
-    else if (base && *base == '/') {
+    else if (base && absolute_path(base)) {
         *source = variable;
         n = snprintf(out, size, "%s/%s", base, name);
-    } else if (home && *home == '/') {
+    } else if (home && absolute_path(home)) {
         *source = "default";
-        n = snprintf(out, size, "%s/%s/%s", home, fallback, name);
+        n = fallback ? snprintf(out, size, "%s/%s/%s", home, fallback, name)
+                     : snprintf(out, size, "%s/%s", home, name);
     } else {
         fprintf(stderr, "No absolute path in %s or HOME\n", variable);
         return false;
@@ -252,19 +268,24 @@ static bool directory(char *out, size_t size, const char *path, const char *vari
 
 static void show_path(FILE *out, const char *label, const char *path, const char *source)
 {
-    char *cwd = *path == '/' ? NULL : SDL_GetCurrentDirectory();
+    char *cwd = absolute_path(path) ? NULL : SDL_GetCurrentDirectory();
     fprintf(out, "%s: %s%s (%s)\n", label, cwd ? cwd : "", path, source);
     SDL_free(cwd);
 }
 
 static void report_system(void)
 {
-    struct utsname system;
     int v = SDL_GetVersion();
-    fputs("Terra Nova: Strike Force Centauri for Linux\n", stderr);
+    fprintf(stderr, "Terra Nova: Strike Force Centauri for %s\n", SDL_GetPlatform());
+#ifndef _WIN32
+    struct utsname system;
     if (!uname(&system))
         fprintf(stderr, "System: %s %s %s, %d CPUs, %d MiB RAM\n", system.sysname, system.release,
                 system.machine, SDL_GetNumLogicalCPUCores(), SDL_GetSystemRAM());
+#else
+    fprintf(stderr, "System: %d CPUs, %d MiB RAM\n", SDL_GetNumLogicalCPUCores(),
+            SDL_GetSystemRAM());
+#endif
     fprintf(stderr, "SDL: %d.%d.%d (built with %d.%d.%d)\n", SDL_VERSIONNUM_MAJOR(v),
             SDL_VERSIONNUM_MINOR(v), SDL_VERSIONNUM_MICRO(v), SDL_MAJOR_VERSION, SDL_MINOR_VERSION,
             SDL_MICRO_VERSION);
@@ -382,6 +403,9 @@ int main(int argc, char **argv)
                                             {"original", 0, 0, ORIGINAL},
                                             {"vr", 0, 0, VR},
                                             {0}};
+#ifdef _WIN32
+    _set_fmode(_O_BINARY); // The files of the game and its saves hold bytes.
+#endif
     static Host host;
     Host *h = &host;
     Dos *dos = &h->guest.dos;
@@ -463,6 +487,14 @@ int main(int argc, char **argv)
     snprintf(config_file, sizeof config_file, "%s/settings.conf", config);
     snprintf(image, sizeof image, "%s/_ISO/TNF108.ISO", dos->root);
     snprintf(settings, sizeof settings, "%s/TNOVA/TN.CFG", dos->saves);
+#ifdef _WIN32
+    char bundled[1100]; // The SoundFont that comes next to the program
+    if (!soundfont) {
+        snprintf(bundled, sizeof bundled, "%sGeneralUser-GS.sf2", SDL_GetBasePath());
+        soundfont = bundled;
+        font_source = "default";
+    }
+#endif
 #ifdef SOUNDFONT_PATH
     if (!soundfont) {
         soundfont = SOUNDFONT_PATH;
@@ -498,7 +530,9 @@ int main(int argc, char **argv)
     if (h->headset && !headless) // Runtimes know GLX best. Wayland needs EGL.
         SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "x11,wayland");
     if (headless) { // Shots need a window, but no screen.
+#ifndef _WIN32 // Windows has no OpenGL there, so its window is just hidden.
         SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
+#endif
         SDL_SetAtomicInt(&h->guest.capture.original, 1); // Until the script says "view 1"
     }
     if (!SDL_Init(headless ? SDL_INIT_VIDEO : SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) {
@@ -553,7 +587,8 @@ int main(int argc, char **argv)
                 h->guest.sound.messages);
     free(h->input.menu.slots);
     close_window(h);
-    SDL_DestroySemaphore(h->saved);
+    if (h->saved) // SDL crashes on NULL on Windows, if it never made one.
+        SDL_DestroySemaphore(h->saved);
     guest_destroy(&h->guest);
     cd_close(&h->guest.cd);
     SDL_Quit();

@@ -11,6 +11,32 @@
       vrLibraries = pkgs:
         nixpkgs.lib.makeLibraryPath [ pkgs.libuuid pkgs.libglvnd pkgs.vulkan-loader ];
       forLinux = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ];
+      unicornPatches = [
+        ./nix/unicorn-x86-interrupt.patch
+        ./nix/unicorn-fast-writes.patch
+        ./nix/unicorn-patched-operands.patch
+        ./nix/unicorn-block-clock.patch
+      ];
+
+      # The Windows build and the website are made on x86_64 Linux.
+      hostPkgs = nixpkgs.legacyPackages.x86_64-linux;
+      version = "0.1.0.${toString (self.revCount or 0)}+g${
+        self.shortRev or self.dirtyShortRev or "dirty"}";
+      windows =
+        let build = import ./nix/windows.nix {
+          pkgs = hostPkgs;
+          source = ./src;
+          inherit unicornPatches version;
+        };
+        in {
+          terranova-win64 = build.folder;
+          wine = build.wineApp;
+        };
+      site = import ./nix/site.nix {
+        pkgs = hostPkgs;
+        inherit self version;
+        inherit (windows) terranova-win64;
+      };
     in {
       devShells = forLinux (system:
         let pkgs = nixpkgs.legacyPackages.${system};
@@ -36,12 +62,7 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
           unicorn = pkgs.unicorn.overrideAttrs (old: {
-            patches = (old.patches or [ ]) ++ [
-              ./nix/unicorn-x86-interrupt.patch
-              ./nix/unicorn-fast-writes.patch
-              ./nix/unicorn-patched-operands.patch
-              ./nix/unicorn-block-clock.patch
-            ];
+            patches = (old.patches or [ ]) ++ unicornPatches;
             # Unicorn’s memory test opens an ARM64 engine.
             cmakeFlags = old.cmakeFlags ++ [ "-DUNICORN_ARCH=x86;aarch64" ];
           });
@@ -73,6 +94,16 @@
             meta.mainProgram = "terranova";
           };
           default = terranova;
+        } // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
+          inherit (windows) terranova-win64;
+          inherit (site) release-win64 site;
         });
+
+      apps = nixpkgs.lib.genAttrs [ "x86_64-linux" ] (system: site.apps // {
+        terranova-win64 = {
+          type = "app";
+          program = nixpkgs.lib.getExe windows.wine;
+        };
+      });
     };
 }

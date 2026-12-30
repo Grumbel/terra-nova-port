@@ -1,5 +1,6 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
 #include "guest.h"
+#include "platform.h"
 #include <dirent.h>
 #include <errno.h>
 #include <stdlib.h>
@@ -80,11 +81,11 @@ static bool write_file(const char *path, const Header *h, const void *compressed
         ok = false;
     // Two instances choosing the same new number must not overwrite one another.
     if (ok && replace) {
-        if (!rename(temp, path))
+        if (!replace_file(temp, path))
             return true;
         ok = false;
     } else if (ok)
-        ok = !link(temp, path);
+        return !claim_file(temp, path);
     unlink(temp);
     return ok;
 }
@@ -109,11 +110,11 @@ static void original_preview(Capture *c, Preview *preview)
 
 const char *state_save(Guest *g, const char *path, const Preview *preview, bool replace)
 {
-    struct timespec now;
-    clock_gettime(CLOCK_REALTIME, &now);
+    SDL_Time now = 0;
+    SDL_GetCurrentTime(&now); // Nanoseconds since 1970
     Header h = {.version = STATE_VERSION,
                 .program = g->program_crc,
-                .time = now.tv_sec * SDL_NS_PER_SECOND + now.tv_nsec,
+                .time = now,
                 .mission = guest_in_mission(g) || guest_paused(g)};
     memcpy(h.magic, magic, sizeof magic);
     if (preview)

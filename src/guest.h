@@ -166,7 +166,7 @@ uint16_t dos_resize(Guest *g, uint16_t segment, uint16_t paragraphs);
 /* mouse.c */
 bool mouse_int(Guest *g, Regs *r);
 /* Prepare a call of the game's function. Returns false if nothing happened. */
-bool mouse_event(Guest *g);
+bool mouse_report(Guest *g);
 
 /* At retrace, between calls to uc_emu_start. */
 uc_err guest_cpu(Guest *machine, Guest *host);

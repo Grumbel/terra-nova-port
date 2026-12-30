@@ -156,7 +156,7 @@ void guest_mouse_button(Guest *g, unsigned button, bool down)
     SDL_UnlockMutex(g->lock);
 }
 
-bool mouse_event(Guest *g)
+bool mouse_report(Guest *g)
 {
     Mouse *m = &g->mouse;
     SDL_LockMutex(g->lock);

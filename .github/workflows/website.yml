@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Ingo Ruhnke
+#
+# Page-only edits (website/): redeploy https://terraredux.github.io without
+# rebuilding the download.
+
+name: website
+
+on:
+  push:
+    branches: [master]
+    paths: ["website/**"]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Redeploy the website
+        env:
+          GH_TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::SITE_DISPATCH_TOKEN not set; the website updates nightly."
+            exit 0
+          fi
+          gh workflow run pages.yml -R terraredux/terraredux.github.io --ref master

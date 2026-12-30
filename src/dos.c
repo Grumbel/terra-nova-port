@@ -2,15 +2,10 @@
 #include "bytes.h"
 #include "exe.h"
 #include "guest.h"
+#include "platform.h"
 #include <ctype.h>
 #include <dirent.h>
-#include <errno.h>
-#include <fcntl.h>
 #include <stdlib.h>
-#include <strings.h>
-#include <sys/stat.h>
-#include <time.h>
-#include <unistd.h>
 
 enum { NOT_FOUND = 2, NO_PATH = 3, TOO_MANY = 4, DENIED = 5, BAD_HANDLE = 6 };
 

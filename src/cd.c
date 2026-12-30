@@ -1,12 +1,9 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
 #include "cd.h"
 #include "bytes.h"
-#include <fcntl.h>
+#include "platform.h"
 #include <stdio.h>
 #include <stdlib.h>
-#include <strings.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 enum { MAX_FILES = 4096, MAX_DEPTH = 8 };
 
