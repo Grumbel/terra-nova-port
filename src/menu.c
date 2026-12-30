@@ -155,7 +155,7 @@ static void close_menu(Input *in, const SDL_Event *e)
         menu_resume(in);
 }
 
-/* Only the guest thread touches Unicorn. The window can still handle
+/* Only the guest thread touches the CPU. The window can still handle
    releases while compression or a load is in progress. */
 void menu_request(Input *in)
 {

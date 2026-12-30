@@ -2,13 +2,13 @@
 #pragma once
 #include "capture.h"
 #include "cd.h"
+#include "cpu.h"
 #include "dos.h"
 #include "regs.h"
 #include "sound.h"
 #include "state.h"
 #include "video.h"
 #include <SDL3/SDL.h>
-#include <unicorn/unicorn.h>
 
 /* The program is linked at 64 KiB. It moves up by IMAGE_DELTA, which leaves
    the first megabyte to DOS and the video memory. */
@@ -79,7 +79,7 @@ typedef struct {
 } Mouse;
 
 typedef struct Guest {
-    uc_engine *cpu;
+    Cpu *cpu;
     uint8_t *mem;
     Dos dos;
     Cd cd;
@@ -88,14 +88,13 @@ typedef struct Guest {
     Sound sound;
     uint32_t program_crc;
     bool trace;
-    uint8_t *operands; // Width at each patched operand, high bit set by Unicorn
     bool virtual_clock;
     uint64_t wall_start, guest_start;
 
     /* The guest has its own clock in nanoseconds. It advances with the code
        that runs. Once per frame it waits for the wall clock, unless the run
        is virtual. */
-    uc_block_clock clock; // Nanoseconds, scale in ns per 256 bytes of code
+    CpuClock clock;
     uint64_t next_frame;
     uint32_t resume;
     unsigned status_reads;
@@ -168,8 +167,8 @@ bool mouse_int(Guest *g, Regs *r);
 /* Prepare a call of the game's function. Returns false if nothing happened. */
 bool mouse_report(Guest *g);
 
-/* At retrace, between calls to uc_emu_start. */
-uc_err guest_cpu(Guest *machine, Guest *host);
+/* At retrace, between calls to cpu_run. */
+bool guest_cpu(Guest *machine, Guest *host);
 bool guest_state(State *s, Guest *g);
 bool dos_state(State *s, Dos *dos, const Sound *sound);
 bool video_state(State *s, Video *v);

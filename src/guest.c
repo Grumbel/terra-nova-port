@@ -56,7 +56,7 @@ void guest_stop(Guest *g, int result)
     g->done = true;
     g->result = result;
     if (g->cpu)
-        uc_emu_stop(g->cpu);
+        cpu_stop(g->cpu);
 }
 
 static void schedule(Guest *g)
@@ -144,18 +144,13 @@ bool guest_interrupt(Guest *g, unsigned num, Regs *r)
     }
 }
 
-static void interrupt(uc_engine *cpu, uint32_t num, void *user)
+static void interrupt(Cpu *cpu, unsigned num, void *user)
 {
     Guest *g = user;
-    Regs r = {0};
-    uint32_t eip;
-    uint16_t es, ds;
-    int ids[] = {UC_X86_REG_EAX, UC_X86_REG_EBX, UC_X86_REG_ECX,    UC_X86_REG_EDX, UC_X86_REG_ESI,
-                 UC_X86_REG_EDI, UC_X86_REG_ES,  UC_X86_REG_EFLAGS, UC_X86_REG_DS,  UC_X86_REG_EIP};
-    void *values[] = {&r.eax, &r.ebx, &r.ecx, &r.edx, &r.esi, &r.edi, &r.es, &r.flags, &r.ds, &eip};
-    uc_reg_read_batch(cpu, ids, values, 10);
-    es = r.es;
-    ds = r.ds;
+    uint32_t eip = cpu->eip;
+    uint16_t es = cpu->selector[ES], ds = cpu->selector[DS];
+    Regs r = {.eax = cpu->r[EAX], .ebx = cpu->r[EBX], .ecx = cpu->r[ECX], .edx = cpu->r[EDX],
+              .esi = cpu->r[ESI], .edi = cpu->r[EDI], .flags = cpu_flags(cpu), .ds = ds, .es = es};
     // Loops around calls measure the speed of the machine.
     g->clock.now += CALL_NS;
     bool leave = num == 0xff && eip - EXCEPTION_RETURN <= 2;
@@ -164,23 +159,28 @@ static void interrupt(uc_engine *cpu, uint32_t num, void *user)
             fprintf(stderr, "Exception %02x at %08x\n", num, eip - IMAGE_DELTA);
         g->resume = eip;
         g->vector = leave ? LEAVE_EXCEPTION : EXCEPTION + (int)num;
-        uc_emu_stop(cpu);
+        cpu_stop(cpu);
         return;
     }
     // The game may have a handler of its own.
     if (g->vectors[num].offset < STUBS || g->vectors[num].offset >= STUBS + 256) {
         g->resume = eip;
         g->vector = num;
-        uc_emu_stop(cpu);
+        cpu_stop(cpu);
         return;
     }
     if (guest_interrupt(g, num, &r)) {
-        uc_reg_write_batch(cpu, ids, values, 6);
-        uc_reg_write(cpu, UC_X86_REG_EFLAGS, &r.flags);
+        cpu->r[EAX] = r.eax;
+        cpu->r[EBX] = r.ebx;
+        cpu->r[ECX] = r.ecx;
+        cpu->r[EDX] = r.edx;
+        cpu->r[ESI] = r.esi;
+        cpu->r[EDI] = r.edi;
+        cpu_set_flags(cpu, r.flags);
         if (r.es != es)
-            uc_reg_write(cpu, UC_X86_REG_ES, &r.es);
+            cpu_set_segment(cpu, ES, r.es);
         if (r.ds != ds)
-            uc_reg_write(cpu, UC_X86_REG_DS, &r.ds);
+            cpu_set_segment(cpu, DS, r.ds);
         return;
     }
     fprintf(stderr, "Unhandled interrupt %02x at %08x EAX=%08x EBX=%08x ECX=%08x EDX=%08x\n", num,
@@ -298,7 +298,7 @@ static uint8_t in_byte(Guest *g, uint32_t port)
     }
 }
 
-static uint32_t in_port(uc_engine *cpu, uint32_t port, int size, void *user)
+static uint32_t in_port(Cpu *cpu, uint32_t port, int size, void *user)
 {
     uint32_t value = 0;
     (void)cpu;
@@ -334,7 +334,7 @@ static void out_byte(Guest *g, uint32_t port, uint8_t v)
     }
 }
 
-static void out_port(uc_engine *cpu, uint32_t port, int size, uint32_t value, void *user)
+static void out_port(Cpu *cpu, uint32_t port, int size, uint32_t value, void *user)
 {
     (void)cpu;
     for (int i = 0; i < size; i++)
@@ -397,9 +397,7 @@ static void deliver(Guest *g)
     unsigned ready = g->irqs & ~(g->masks[0] | g->masks[1] << 8);
     if (g->done || !ready)
         return;
-    uint32_t flags;
-    uc_reg_read(g->cpu, UC_X86_REG_EFLAGS, &flags);
-    if (!(flags & INTERRUPTS)) {
+    if (!(cpu_flags(g->cpu) & INTERRUPTS)) {
         g->clock.due = SDL_min(g->clock.due, g->clock.now + 1000);
         return;
     }
@@ -427,70 +425,61 @@ bool guest_paused(const Guest *g)
     return g->video.width == 320 && g->drawn && !guest_in_mission(g);
 }
 
-static void block(uc_engine *cpu, uint64_t pc, uint32_t size, void *user)
+static void block(Cpu *cpu, void *user)
 {
     Guest *g = user;
-    (void)size;
     timers(g);
     if (g->clock.now >= g->next_frame)
         g->vector = RETRACE;
     else
         deliver(g);
     if (g->vector >= 0) {
-        g->resume = pc; // The guest has yet to run this block.
-        uc_emu_stop(cpu);
+        g->resume = cpu->eip; // The guest has yet to run this block.
+        cpu_stop(cpu);
     }
 }
 
-/* Called for addresses outside of the memory only. */
-static bool open_bus(uc_engine *cpu, uc_mem_type type, uint64_t at, int size, int64_t value,
-                     void *user)
+static void probe(Cpu *cpu, uint32_t address, void *user)
 {
-    uint32_t eip;
-    (void)size;
-    (void)value;
+    (void)cpu;
+    capture_probe(user, address);
+}
+
+static void open_bus(Cpu *cpu, CpuAccess access, uint32_t at, void *user)
+{
     (void)user;
-    uc_reg_read(cpu, UC_X86_REG_EIP, &eip);
-    fprintf(stderr, "No memory at %08x for %s, code at %08x\n", (unsigned)at,
-            type == UC_MEM_READ_UNMAPPED    ? "reading"
-            : type == UC_MEM_WRITE_UNMAPPED ? "writing"
-                                            : "running",
-            eip - IMAGE_DELTA);
-    return false;
+    fprintf(stderr, "No memory at %08x for %s, in the block at %08x\n", at,
+            access == CPU_READ    ? "reading"
+            : access == CPU_WRITE ? "writing"
+                                  : "running",
+            cpu->eip - IMAGE_DELTA);
 }
 
 static void enter_interrupt(Guest *g)
 {
-    uint32_t flags, esp;
-    uint16_t cs, ss;
-    int ids[] = {UC_X86_REG_EFLAGS, UC_X86_REG_ESP, UC_X86_REG_CS, UC_X86_REG_SS};
-    void *values[] = {&flags, &esp, &cs, &ss};
-    uc_reg_read_batch(g->cpu, ids, values, 4);
+    Cpu *c = g->cpu;
+    uint32_t flags = cpu_flags(c), esp = c->r[ESP] - 12;
     unsigned vector = g->vector;
     g->vector = -1;
-    esp -= 12;
-    uint8_t *stack = guest_at(g, dpmi_base(g, ss) + esp, 12);
+    uint8_t *stack = guest_at(g, dpmi_base(g, c->selector[SS]) + esp, 12);
     if (!stack) {
         g->failed = g->done = true;
         return;
     }
     put32(stack, g->resume);
-    put32(stack + 4, cs);
+    put32(stack + 4, c->selector[CS]);
     put32(stack + 8, flags);
     g->resume = g->vectors[vector].offset;
-    flags &= ~INTERRUPTS;
-    uc_reg_write_batch(g->cpu, ids, values, 2);
+    cpu_set_flags(c, flags & ~INTERRUPTS);
+    c->r[ESP] = esp;
 }
 
 /* Call the function that the game has set through DPMI. It gets a frame that it
    may change: the way back, an error code, and EIP, CS, EFLAGS, ESP and SS. */
 static void enter_exception(Guest *g)
 {
-    uint32_t flags, esp;
-    uint16_t cs, ss, data = DATA_SELECTOR;
-    int ids[] = {UC_X86_REG_EFLAGS, UC_X86_REG_ESP, UC_X86_REG_SS, UC_X86_REG_CS};
-    void *values[] = {&flags, &esp, &ss, &cs};
-    uc_reg_read_batch(g->cpu, ids, values, 4);
+    Cpu *c = g->cpu;
+    uint32_t flags = cpu_flags(c), esp = c->r[ESP];
     unsigned number = g->vector - EXCEPTION;
     g->vector = NO_VECTOR;
     uint32_t at = EXCEPTION_STACK + EXCEPTION_STACK_SIZE;
@@ -502,96 +491,60 @@ static void enter_exception(Guest *g)
         g->failed = g->done = true;
         return;
     }
-    const uint32_t frame[] = {EXCEPTION_RETURN, CODE_SELECTOR, 0, g->resume, cs, flags, esp, ss};
+    const uint32_t frame[] = {EXCEPTION_RETURN, CODE_SELECTOR,      0,     g->resume,
+                              c->selector[CS],  flags,              esp,   c->selector[SS]};
     for (unsigned i = 0; i < SDL_arraysize(frame); i++)
         put32(g->mem + at + 4 * i, frame[i]);
-    flags &= ~INTERRUPTS;
-    esp = at;
-    ss = data;
+    cpu_set_flags(c, flags & ~INTERRUPTS);
+    c->r[ESP] = at;
+    cpu_set_segment(c, SS, DATA_SELECTOR);
     g->resume = g->exceptions[number].offset;
-    uc_reg_write_batch(g->cpu, ids, values, 3);
 }
 
 static void leave_exception(Guest *g)
 {
-    uint32_t at, flags, esp;
-    uint16_t cs, ss;
+    Cpu *c = g->cpu;
     g->vector = NO_VECTOR;
-    uc_reg_read(g->cpu, UC_X86_REG_ESP, &at); // Behind the way back
-    const uint8_t *frame = guest_at(g, at, 24);
+    const uint8_t *frame = guest_at(g, c->r[ESP], 24); // Behind the way back
     if (!frame) {
         g->failed = g->done = true;
         return;
     }
     g->resume = get32(frame + 4);
-    cs = get16(frame + 8);
-    flags = get32(frame + 12);
-    esp = get32(frame + 16);
-    ss = get16(frame + 20);
-    int ids[] = {UC_X86_REG_EFLAGS, UC_X86_REG_ESP, UC_X86_REG_SS, UC_X86_REG_CS};
-    void *values[] = {&flags, &esp, &ss, &cs};
-    uc_reg_write_batch(g->cpu, ids, values, 4);
+    cpu_set_segment(c, CS, get16(frame + 8));
+    cpu_set_flags(c, get32(frame + 12));
+    c->r[ESP] = get32(frame + 16);
+    cpu_set_segment(c, SS, get16(frame + 20));
 }
 
-/* The drawing routines patch operands in their own code. In the file, most of
-   them have a placeholder. */
-static void find_operands(Guest *g)
-{
-    static const uint32_t marks[] = {0xdeadbeef, 0xbabebeac};
-    for (uint32_t i = 0; i + 4 <= IMAGE_SIZE; i++) {
-        uint32_t value = get32(g->mem + IMAGE_DELTA + i);
-        g->operands[i] = value == marks[0] || value == marks[1] ? 4 : 0;
-    }
-    // The visibility test switches JG between the first hit and later hits.
-    g->operands[0xe3f9f] = 1;
-    // The polygon rasterizer patches a near JNE and two edge increments.
-    g->operands[0xfa9b2] = 4;
-    g->operands[0xfb804] = 4;
-    g->operands[0xfb80d] = 2;
-}
-
-/* Build a replacement CPU against private memory. Hooks and the clock
+/* Build a replacement CPU against private memory. Its calls and the clock
    must still point at the permanent host when it starts running. */
-uc_err guest_cpu(Guest *g, Guest *host)
+bool guest_cpu(Guest *g, Guest *host)
 {
-    uc_hook hook;
-    uc_err e = uc_open(UC_ARCH_X86, UC_MODE_32, &g->cpu);
-    if (e)
-        return e;
-    const uint32_t behind = WINDOW + WINDOW_SIZE;
-    if ((e = uc_mem_map_ptr(g->cpu, 0, WINDOW, UC_PROT_ALL, g->mem)) ||
-        (e = uc_mem_map_ptr(g->cpu, WINDOW, WINDOW_SIZE, UC_PROT_ALL,
-                            g->video.memory + g->video.bank * WINDOW_SIZE)) ||
-        (e = uc_mem_map_ptr(g->cpu, behind, RAM_SIZE - behind, UC_PROT_ALL, g->mem + behind)) ||
-        (e = uc_mem_map_ptr(g->cpu, FRAMEBUFFER, VIDEO_MEMORY, UC_PROT_ALL, g->video.memory)) ||
-        (e = uc_hook_add(g->cpu, &hook, UC_HOOK_INTR, interrupt, host, 1, 0)) ||
-        (e = uc_hook_add(g->cpu, &hook, UC_HOOK_INSN, in_port, host, 1, 0, UC_X86_INS_IN)) ||
-        (e = uc_hook_add(g->cpu, &hook, UC_HOOK_INSN, out_port, host, 1, 0, UC_X86_INS_OUT)) ||
-        (e = uc_hook_add(g->cpu, &hook, UC_HOOK_MEM_UNMAPPED, open_bus, host, RAM_SIZE,
-                         UINT32_MAX)) ||
-        (e = uc_hook_add(g->cpu, &hook, UC_HOOK_BLOCK, block, host, 1, 0)) ||
-        (e = capture_hook(g->cpu, host)))
-        return e;
-    uc_x86_block_clock(g->cpu, &host->clock);
-    uc_x86_patched_operands(g->cpu, host->operands, IMAGE_DELTA, IMAGE_SIZE);
-    const uc_x86_mmr gdt = {.base = GDT, .limit = SELECTORS * 8 - 1};
-    if ((e = uc_reg_write(g->cpu, UC_X86_REG_GDTR, &gdt)))
-        return e;
-    return UC_ERR_OK;
+    const CpuCalls calls = {.user = host,
+                            .interrupt = interrupt,
+                            .in = in_port,
+                            .out = out_port,
+                            .due = block,
+                            .probe = probe,
+                            .invalid = open_bus};
+    g->cpu = cpu_open(g->mem, g->video.memory + g->video.bank * WINDOW_SIZE, GDT, &host->clock,
+                      &calls);
+    return g->cpu && capture_probes(g->cpu);
 }
 
-static uc_err open_cpu(Guest *g, const Program *p, uint16_t psp)
+static bool open_cpu(Guest *g, const Program *p, uint16_t psp)
 {
-    find_operands(g);
-    uc_err e = guest_cpu(g, g);
-    if (e)
-        return e;
-    uint32_t flags = 0x202, esp = p->esp;
-    uint16_t cs = CODE_SELECTOR, data = DATA_SELECTOR;
-    int ids[] = {UC_X86_REG_CS, UC_X86_REG_SS, UC_X86_REG_DS,  UC_X86_REG_ES,
-                 UC_X86_REG_FS, UC_X86_REG_GS, UC_X86_REG_ESP, UC_X86_REG_EFLAGS};
-    void *values[] = {&cs, &data, &data, &psp, &data, &data, &esp, &flags};
-    return uc_reg_write_batch(g->cpu, ids, values, SDL_arraysize(ids));
+    if (!guest_cpu(g, g))
+        return false;
+    cpu_set_segment(g->cpu, CS, CODE_SELECTOR);
+    static const uint8_t data[] = {SS, DS, FS, GS};
+    for (unsigned i = 0; i < SDL_arraysize(data); i++)
+        cpu_set_segment(g->cpu, data[i], DATA_SELECTOR);
+    cpu_set_segment(g->cpu, ES, psp);
+    g->cpu->r[ESP] = p->esp;
+    cpu_set_flags(g->cpu, 0x202);
+    return true;
 }
 
 /* Build the PSP and the environment, and return the selector of the PSP. */
@@ -676,14 +629,19 @@ int guest_run(Guest *g, const char *path, const char *arguments)
     g->dos.dta = DOS_START * 16 + 0x80;
     g->pit = (Pit){.count = 65536, .start = g->clock.now, .due = g->clock.now + pit_ns(65536)};
     schedule(g);
-    uc_err e = open_cpu(g, &p, psp);
+    if (!open_cpu(g, &p, psp)) {
+        fputs("Not enough memory for the CPU\n", stderr);
+        dos_close_all(&g->dos);
+        return -1;
+    }
+    CpuError e = CPU_OK;
     g->resume = p.eip;
     while (!e && !g->done) {
-        e = uc_emu_start(g->cpu, g->resume, 0xffffffff, 0, 0);
+        e = cpu_run(g->cpu, g->resume);
         if (g->done || e)
             break;
         /* Stop before the first instruction of a frame. A state may
-           replace the whole engine here, outside of a Unicorn hook. */
+           replace the whole CPU here, outside of its calls. */
         if (g->vector == RETRACE) {
             g->vector = NO_VECTOR;
             frame(g);
@@ -693,10 +651,8 @@ int guest_run(Guest *g, const char *path, const char *arguments)
             if (g->vector == NO_VECTOR)
                 continue;
         }
-        if (g->vector < 0) {
-            e = UC_ERR_EXCEPTION;
-            break;
-        }
+        if (g->vector < 0)
+            continue;
         if (g->vector == JUMP)
             g->vector = NO_VECTOR;
         else if (g->vector == LEAVE_EXCEPTION)
@@ -707,23 +663,18 @@ int guest_run(Guest *g, const char *path, const char *arguments)
             enter_interrupt(g);
     }
     if (e) {
-        int ids[] = {UC_X86_REG_EIP, UC_X86_REG_EAX, UC_X86_REG_EBX, UC_X86_REG_ECX, UC_X86_REG_EDX,
-                     UC_X86_REG_ESI, UC_X86_REG_EDI, UC_X86_REG_EBP, UC_X86_REG_ESP};
-        uint32_t v[9];
-        void *values[9];
-        for (int i = 0; i < 9; i++)
-            values[i] = &v[i];
-        uc_reg_read_batch(g->cpu, ids, values, 9);
+        const uint32_t *r = g->cpu->r;
         fprintf(stderr,
                 "Stopped at %08x: %s\nEAX=%08x EBX=%08x ECX=%08x EDX=%08x ESI=%08x EDI=%08x "
                 "EBP=%08x ESP=%08x\n",
-                v[0] - IMAGE_DELTA, uc_strerror(e), v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8]);
-        const uint8_t *stack = guest_at(g, v[8], 64);
+                g->cpu->eip - IMAGE_DELTA, cpu_error(e), r[EAX], r[EBX], r[ECX], r[EDX], r[ESI],
+                r[EDI], r[EBP], r[ESP]);
+        const uint8_t *stack = guest_at(g, r[ESP], 64);
         for (int i = 0; stack && i < 16; i++)
             fprintf(stderr, "%08x%c", get32(stack + 4 * i), i % 8 == 7 ? '\n' : ' ');
         g->failed = true;
     }
-    uc_close(g->cpu);
+    cpu_close(g->cpu);
     g->cpu = NULL;
     dos_close_all(&g->dos);
     return g->failed ? -1 : g->result;
@@ -733,8 +684,7 @@ bool guest_init(Guest *g)
 {
     g->mem = SDL_aligned_alloc(PAGE, RAM_SIZE + VIDEO_MEMORY);
     g->lock = SDL_CreateMutex();
-    g->operands = SDL_calloc(IMAGE_SIZE, 1);
-    if (!g->mem || !g->operands || !g->lock || !capture_init(&g->capture))
+    if (!g->mem || !g->lock || !capture_init(&g->capture))
         return false;
     memset(g->mem, 0, RAM_SIZE + VIDEO_MEMORY);
     g->video.memory = g->mem + RAM_SIZE;
@@ -755,7 +705,6 @@ void guest_destroy(Guest *g)
     capture_destroy(&g->capture);
     dos_close_all(&g->dos);
     SDL_DestroyMutex(g->lock);
-    SDL_free(g->operands);
     SDL_aligned_free(g->mem);
 }
 

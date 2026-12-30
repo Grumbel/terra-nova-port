@@ -3,6 +3,7 @@
 #include "glutil.h"
 #include "helmet.h"
 #include <math.h>
+#include <stdlib.h>
 
 /* The first rectangle of chunk 02fb in RESHELM{N,S,H}.RES. Full view
    and other interfaces do not share these instruments. */

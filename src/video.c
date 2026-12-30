@@ -27,8 +27,7 @@ static void set_bank(Guest *g, uint32_t bank)
     if (bank == v->bank || bank * BANK >= VIDEO_MEMORY)
         return;
     v->bank = bank;
-    uc_mem_unmap(g->cpu, WINDOW, WINDOW_SIZE);
-    uc_mem_map_ptr(g->cpu, WINDOW, WINDOW_SIZE, UC_PROT_ALL, v->memory + bank * BANK);
+    g->cpu->window = v->memory + bank * BANK;
 }
 
 static void set_mode(Guest *g, unsigned number, const Mode *m, bool clear)

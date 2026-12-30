@@ -11,12 +11,6 @@
       vrLibraries = pkgs:
         nixpkgs.lib.makeLibraryPath [ pkgs.libuuid pkgs.libglvnd pkgs.vulkan-loader ];
       forLinux = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ];
-      unicornPatches = [
-        ./nix/unicorn-x86-interrupt.patch
-        ./nix/unicorn-fast-writes.patch
-        ./nix/unicorn-patched-operands.patch
-        ./nix/unicorn-block-clock.patch
-      ];
 
       # The Windows build and the website are made on x86_64 Linux.
       hostPkgs = nixpkgs.legacyPackages.x86_64-linux;
@@ -26,7 +20,7 @@
         let build = import ./nix/windows.nix {
           pkgs = hostPkgs;
           source = ./src;
-          inherit unicornPatches version;
+          inherit version;
         };
         in {
           terranova-win64 = build.folder;
@@ -61,11 +55,6 @@
       packages = forLinux (system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
-          unicorn = pkgs.unicorn.overrideAttrs (old: {
-            patches = (old.patches or [ ]) ++ unicornPatches;
-            # Unicorn’s memory test opens an ARM64 engine.
-            cmakeFlags = old.cmakeFlags ++ [ "-DUNICORN_ARCH=x86;aarch64" ];
-          });
         in rec {
           terranova = pkgs.stdenv.mkDerivation {
             pname = "terranova";
@@ -81,7 +70,6 @@
               pkgs.fluidsynth
               pkgs.zstd
               pkgs.zlib
-              unicorn
             ];
             makeFlags = [ "PREFIX=$(out)" ];
             env.NIX_CFLAGS_COMPILE =

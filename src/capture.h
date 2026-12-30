@@ -1,7 +1,7 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
 #pragma once
 #include "scene.h"
-#include <unicorn/unicorn.h>
+#include "cpu.h"
 
 struct Guest;
 
@@ -67,7 +67,8 @@ typedef struct {
 
 bool capture_init(Capture *c);
 void capture_destroy(Capture *c);
-uc_err capture_hook(uc_engine *cpu, struct Guest *g);
+bool capture_probes(Cpu *cpu);
+void capture_probe(struct Guest *g, uint32_t address);
 /* Called for each vertical retrace. Views come at their own time. */
 void capture_retrace(struct Guest *g);
 /* The newest frame. It stays valid until the next call. */

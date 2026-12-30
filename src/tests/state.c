@@ -34,10 +34,15 @@ int main(void)
     g.video.bank = 2;
     g.video.memory[2 * WINDOW_SIZE] = 42;
     g.mem[HEAP] = 55;
-    assert(!guest_cpu(&g, &g));
-    uint16_t cs = CODE_SELECTOR, ss = DATA_SELECTOR;
-    assert(!uc_reg_write(g.cpu, UC_X86_REG_CS, &cs));
-    assert(!uc_reg_write(g.cpu, UC_X86_REG_SS, &ss));
+    assert(guest_cpu(&g, &g));
+    cpu_set_segment(g.cpu, CS, CODE_SELECTOR);
+    cpu_set_segment(g.cpu, SS, DATA_SELECTOR);
+    g.cpu->r[EBX] = 0x12345678;
+    cpu_set_flags(g.cpu, 0x8d7);
+    CpuFpu fpu = {.control = 0x27f, .status = 7 << 11, .tags = 0x3fff};
+    static const uint8_t half[10] = {[7] = 0x80, 0xfe, 0x3f};
+    memcpy(fpu.registers[7], half, sizeof half);
+    cpu_set_fpu(g.cpu, &fpu);
 
     Input in;
     input_init(&in, &g, NULL);
@@ -55,11 +60,16 @@ int main(void)
     g.mem[HEAP] = 0;
     assert(!state_load(&g, path));
     uint8_t byte;
-    assert(!uc_mem_read(g.cpu, WINDOW, &byte, 1) && byte == 42);
+    assert(*g.cpu->window == 42);
+    CpuFpu loaded = cpu_fpu(g.cpu);
+    assert(g.cpu->r[EBX] == 0x12345678 && cpu_flags(g.cpu) == 0x8d7);
+    assert(g.cpu->selector[CS] == CODE_SELECTOR && g.cpu->selector[SS] == DATA_SELECTOR);
+    assert(loaded.control == fpu.control && loaded.status == fpu.status &&
+           loaded.tags == fpu.tags && !memcmp(loaded.registers[7], half, sizeof half));
     assert(g.mem[HEAP] == 55 && read(file->fd, &byte, 1) == 1 && byte == 'y');
 
     // Bad states and unavailable resources leave the live CPU and files alone.
-    uc_engine *cpu = g.cpu;
+    Cpu *cpu = g.cpu;
     g.mem[HEAP] = 77;
     g.program_crc++;
     assert(state_load(&g, path));
@@ -85,7 +95,7 @@ int main(void)
 
     snprintf(path, sizeof path, "%s/savestates", root);
     assert(!rmdir(path) && !rmdir(root));
-    uc_close(g.cpu);
+    cpu_close(g.cpu);
     guest_destroy(&g);
     return 0;
 }

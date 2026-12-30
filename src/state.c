@@ -10,8 +10,8 @@
 #include <zlib.h>
 #include <zstd.h>
 
-/* Both supported targets are little-endian LP64. Never persist Unicorn
-   contexts, host pointers, descriptors or renderer caches. */
+/* Both supported targets are little-endian LP64. Never persist the
+   Cpu structure, host pointers, descriptors or renderer caches. */
 enum { STATE_VERSION = 1, MEMORY = RAM_SIZE + VIDEO_MEMORY, LIMIT = MEMORY + 1024 * 1024 };
 typedef struct {
     char magic[8];
@@ -45,25 +45,42 @@ static bool devices(State *s, Guest *g)
 
 /* PC is Guest.resume, the block that has yet to execute. The GDTR is
    constant, and segment caches are rebuilt from the restored GDT. */
-static bool registers(State *s, uc_engine *cpu)
+static bool registers(State *s, Cpu *cpu)
 {
-    static const int ids[] = {
-        UC_X86_REG_EAX,  UC_X86_REG_EBX,  UC_X86_REG_ECX,   UC_X86_REG_EDX, UC_X86_REG_ESI,
-        UC_X86_REG_EDI,  UC_X86_REG_EBP,  UC_X86_REG_ESP,   UC_X86_REG_CS,  UC_X86_REG_SS,
-        UC_X86_REG_DS,   UC_X86_REG_ES,   UC_X86_REG_FS,    UC_X86_REG_GS,  UC_X86_REG_EFLAGS,
-        UC_X86_REG_FPCW, UC_X86_REG_FPSW, UC_X86_REG_FPTAG, UC_X86_REG_FP0, UC_X86_REG_FP1,
-        UC_X86_REG_FP2,  UC_X86_REG_FP3,  UC_X86_REG_FP4,   UC_X86_REG_FP5, UC_X86_REG_FP6,
-        UC_X86_REG_FP7,  UC_X86_REG_FIP,  UC_X86_REG_FCS,   UC_X86_REG_FDP, UC_X86_REG_FDS,
-        UC_X86_REG_FOP,
-    };
-    for (unsigned i = 0; i < SDL_arraysize(ids); i++) {
-        uint64_t value[2] = {0};
-        if (!s->loading && uc_reg_read(cpu, ids[i], value))
-            return false;
-        FIELD(s, value);
-        if (s->failed || (s->loading && uc_reg_write(cpu, ids[i], value)))
-            return false;
+    static const uint8_t general[] = {EAX, EBX, ECX, EDX, ESI, EDI, EBP, ESP};
+    static const uint8_t segments[] = {CS, SS, DS, ES, FS, GS};
+    /* Each register has 16 bytes. The last five tell the place of the last
+       FPU instruction, which the CPU does not keep. */
+    enum { SEGMENTS = 8, FLAGS = 14, CONTROL, STATUS, TAGS, REAL, PLACE = REAL + 8, COUNT = PLACE + 5 };
+    uint64_t values[COUNT][2] = {0};
+    CpuFpu fpu = {0};
+    if (!s->loading) {
+        for (unsigned i = 0; i < SDL_arraysize(general); i++)
+            values[i][0] = cpu->r[general[i]];
+        for (unsigned i = 0; i < SDL_arraysize(segments); i++)
+            values[SEGMENTS + i][0] = cpu->selector[segments[i]];
+        values[FLAGS][0] = cpu_flags(cpu);
+        fpu = cpu_fpu(cpu);
+        values[CONTROL][0] = fpu.control;
+        values[STATUS][0] = fpu.status;
+        values[TAGS][0] = fpu.tags;
+        for (int i = 0; i < 8; i++)
+            memcpy(values[REAL + i], fpu.registers[i], sizeof fpu.registers[i]);
     }
+    FIELD(s, values);
+    if (s->failed || !s->loading)
+        return !s->failed;
+    for (unsigned i = 0; i < SDL_arraysize(general); i++)
+        cpu->r[general[i]] = values[i][0];
+    for (unsigned i = 0; i < SDL_arraysize(segments); i++)
+        cpu_set_segment(cpu, segments[i], values[SEGMENTS + i][0]);
+    cpu_set_flags(cpu, values[FLAGS][0]);
+    fpu.control = values[CONTROL][0];
+    fpu.status = values[STATUS][0];
+    fpu.tags = values[TAGS][0];
+    for (int i = 0; i < 8; i++)
+        memcpy(fpu.registers[i], values[REAL + i], sizeof fpu.registers[i]);
+    cpu_set_fpu(cpu, &fpu);
     return true;
 }
 
@@ -210,7 +227,7 @@ const char *state_load(Guest *g, const char *path)
     t.dos.cd = &g->cd;
     strcpy(t.dos.root, g->dos.root);
     strcpy(t.dos.saves, g->dos.saves);
-    if (!devices(&s, &t) || guest_cpu(&t, g) || !registers(&s, t.cpu)) {
+    if (!devices(&s, &t) || !guest_cpu(&t, g) || !registers(&s, t.cpu)) {
         error = damaged;
         goto done;
     }
@@ -222,7 +239,7 @@ const char *state_load(Guest *g, const char *path)
     // Everything that can fail has succeeded. Reuse the checked field list
     // to install device state without touching locks, callbacks or settings.
     SDL_LockMutex(g->lock);
-    uc_close(g->cpu);
+    cpu_close(g->cpu);
     SDL_aligned_free(g->mem);
     dos_close_all(&g->dos);
     g->cpu = t.cpu;
@@ -230,8 +247,6 @@ const char *state_load(Guest *g, const char *path)
     g->video.memory = t.video.memory;
     g->dos = t.dos;
     devices(&fields, g);
-    for (unsigned i = 0; i < IMAGE_SIZE; i++)
-        g->operands[i] &= 0x7f;
     g->wall_start = SDL_GetTicksNS();
     g->guest_start = g->clock.now;
     SDL_UnlockMutex(g->lock);
@@ -240,8 +255,7 @@ const char *state_load(Guest *g, const char *path)
     fprintf(stderr, "Loaded %s\n", path);
     return NULL;
 done:
-    if (t.cpu)
-        uc_close(t.cpu);
+    cpu_close(t.cpu);
     SDL_aligned_free(t.mem);
     dos_close_all(&t.dos);
     return error;

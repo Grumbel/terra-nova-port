@@ -2,7 +2,7 @@
 #
 # 64-bit Windows, cross-compiled with MinGW. The libraries that nixpkgs does
 # not offer for Windows are built here from the same sources.
-{ pkgs, unicornPatches, source, version }:
+{ pkgs, source, version }:
 let
   lib = pkgs.lib;
   cross = pkgs.pkgsCross.mingwW64;
@@ -15,20 +15,6 @@ let
       if lib.hasPrefix "-DSDL_OPENGL" flag then lib.cmakeBool "SDL_OPENGL" true else flag
     ) old.cmakeFlags;
   });
-
-  unicorn = cross.stdenv.mkDerivation {
-    pname = "unicorn-win64";
-    inherit (pkgs.unicorn) version src;
-    patches = unicornPatches;
-    nativeBuildInputs = [ pkgs.cmake pkgs.pkg-config pkgs.python3 ];
-    buildInputs = [ cross.windows.pthreads ];
-    env.LDFLAGS = static;
-    cmakeFlags = [
-      "-DUNICORN_ARCH=x86;aarch64"
-      "-DUNICORN_BUILD_TESTS=OFF"
-      "-DBUILD_SHARED_LIBS=ON"
-    ];
-  };
 
   fluidsynth = cross.stdenv.mkDerivation {
     pname = "fluidsynth-win64";
@@ -72,7 +58,7 @@ let
       "-DDYNAMIC_LOADER=ON"
     ];
   };
-  libraries = [ sdl3 unicorn fluidsynth libepoxy openxrLoader cross.zlib cross.zstd ];
+  libraries = [ sdl3 fluidsynth libepoxy openxrLoader cross.zlib cross.zstd ];
   cc = cross.stdenv.cc;
 
   program = cross.stdenv.mkDerivation {
@@ -131,7 +117,6 @@ let
       chmod -R u+w unpack && rm -rf unpack
     '') {
       sdl3 = sdl3.src;
-      unicorn = pkgs.unicorn.src;
       fluidsynth = pkgs.fluidsynth.src;
       libepoxy = pkgs.libepoxy.src;
       openxr = pkgs.openxr-loader.src;

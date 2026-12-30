@@ -1,12 +1,13 @@
 # How the port works
 
-`TNOVA/__FF.EXE` is a 32-bit program for DOS/4GW. `exe.c` loads it, Unicorn
+`TNOVA/__FF.EXE` is a 32-bit program for DOS/4GW. `exe.c` loads it, `cpu.c`
 runs it, and the host answers its calls. Addresses here are those as linked.
 In memory they are `IMAGE_DELTA` higher.
 
 | File | Replaces |
 | --- | --- |
-| `guest.c` | CPU loop, interrupts, timer, keyboard, game port |
+| `cpu.c` | The processor, an interpreter |
+| `guest.c` | Interrupts, timer, keyboard, game port |
 | `dos.c`, `cd.c` | Files on C: and D:, from the installation and the ISO image |
 | `dpmi.c` | Memory, selectors, exceptions, real-mode calls |
 | `video.c` | VESA 2.0 with a linear framebuffer |
@@ -26,11 +27,11 @@ In memory they are `IMAGE_DELTA` higher.
 The guest has its own clock, which advances with the size of the code it runs.
 Once per frame it waits for the wall clock. With `--headless` it never waits.
 
-`nix/unicorn-block-clock.patch` puts the clock update in each translated
-block. On entry, add `(bytes * scale) >> 8` nanoseconds, rounding down per
-block. Only call `block()` when a timer, sound buffer or video frame is due.
-The host can change the scale and deadline without translating code again.
-An interrupt still stops the block before its first instruction.
+At the end of each block, `cpu.c` adds `(bytes * scale) >> 8` nanoseconds,
+rounding down. Repeated string instructions count once per round. Before
+ports, interrupts and probes the clock includes the block up to there. The CPU
+calls `block()` only when a timer, sound buffer or video frame is due, before
+the first instruction of the next block.
 
 The port menu stops the guest at a frame boundary. Only the host and the
 script clock advance until the closing button comes up. This lets a replay
@@ -38,8 +39,8 @@ navigate the menu and take pictures without advancing the simulation.
 
 ## Savestates
 
-The block hook stops Unicorn at retrace. The guest thread services the
-menu between calls to `uc_emu_start`, after the timers and sound have
+`block()` stops the CPU at retrace. The guest thread services the
+menu between calls to `cpu_run`, after the timers and sound have
 advanced and before delivering pending interrupts. The next block starts
 at `Guest.resume`. Script time stays monotonic across loads.
 
@@ -47,8 +48,8 @@ Version 1 uses the little-endian 64-bit Linux layouts on both targets.
 The header gives the executable CRC, time, sizes, state CRC and a 160×120
 RGB preview. A separate CRC covers the header and preview. The Zstandard
 frame starts with 64 MiB of RAM and 4 MiB of video memory. Device fields,
-x86 registers, open DOS paths and offsets and the current file search
-follow. Update the module’s state function and bump `STATE_VERSION` when
+x86 registers in the format of the processor, open DOS paths and offsets
+and the current file search follow. Update the module’s state function and bump `STATE_VERSION` when
 the layout changes.
 
 Loading prepares a new CPU, memory mappings and DOS handles before
@@ -62,18 +63,19 @@ with `--load-state`, comparing the complete compressed payloads.
 
 ## Speed
 
-- `nix/unicorn-fast-writes.patch`: a write next to code costs little.
-- `nix/unicorn-patched-operands.patch`: the renderer writes operands into its
-  own inner loops, up to a million times per second (`7eb02`). Unicorn would
-  translate them again each time. The program marks the places with `deadbeef`
-  and `babebeac`, and `find_operands()` tells Unicorn about them. The code then
-  loads these operands from memory. The visibility test switches the target
-  of the jump at `e3f9e` after the first hit. The polygon rasterizer changes
-  another jump at `fa9b0` and edge increments at `fb804` and `fb80d`. These
-  operands have no such marker. Record their widths explicitly so a write
-  can bypass invalidation only when the translated load covers it exactly.
-  Repeated stores of identical bytes also keep their translations.
-- A hook for memory writes makes every write slow, so there is none.
+`cpu.c` comes from Papyrus Legends. Its random test gave the same results as
+Unicorn, which this port used before. The FPU calculates with 64 bits.
+
+- Nothing is translated or cached. The renderer writes operands into its own
+  inner loops, up to a million times per second (`7eb02`), which costs nothing
+  here.
+- Only the first megabyte and the video memory need more than one comparison
+  per access.
+- The game waits for its timer in a loop of two instructions (`aaacd`), a third
+  of all instructions in the replay below. The CPU advances the clock by all
+  rounds that would run until the next event.
+- `capture.c` looks at the game through probes at addresses. A table of the low
+  bits of the address keeps their cost low.
 
 To time emulation and scene capture, set `TERRANOVA_DATA` to the game
 directory and run the following after `nix build`. The replay includes

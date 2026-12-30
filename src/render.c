@@ -2,6 +2,7 @@
 #include "render.h"
 #include "glutil.h"
 #include <math.h>
+#include <stdio.h>
 
 enum { UNIT_PALETTE, UNIT_TABLES, UNIT_PIXELS, UNIT_CELLS, UNIT_FINE, UNIT_REFLECTION, UNIT_CURSOR };
 enum { CHUNK = 32, FINE_CHUNKS = 16, COARSE_CHUNKS = 8 };

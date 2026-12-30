@@ -3,7 +3,7 @@
 PREFIX ?= /usr/local
 BUILD ?= build
 PKG_CONFIG ?= pkg-config
-PACKAGES = sdl3 epoxy openxr unicorn fluidsynth libzstd zlib
+PACKAGES = sdl3 epoxy openxr fluidsynth libzstd zlib
 ifneq (,$(findstring mingw,$(shell $(CC) -dumpmachine)))
 EXE = .exe
 SYSTEM_CFLAGS = -D__USE_MINGW_ANSI_STDIO=1 -D_FILE_OFFSET_BITS=64
@@ -23,17 +23,17 @@ $(BUILD)/%.o: %.c Makefile
 	@mkdir -p $(@D)
 	$(CC) $(ALL_CFLAGS) -c -o $@ $<
 
-$(BUILD)/controls $(BUILD)/nearby $(BUILD)/state: $(BUILD)/%: $(BUILD)/tests/%.o $(filter-out $(BUILD)/main.o,$(OBJECTS))
+# GCC otherwise splits the switch over the opcodes into slow tests of ranges.
+$(BUILD)/cpu.o: ALL_CFLAGS += -O3 -fno-bit-tests
+
+$(BUILD)/controls $(BUILD)/nearby $(BUILD)/state $(BUILD)/cpu: $(BUILD)/%: $(BUILD)/tests/%.o $(filter-out $(BUILD)/main.o,$(OBJECTS))
 	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
 
-$(BUILD)/unicorn: $(BUILD)/tests/unicorn.o
-	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
-
-check: $(BUILD)/controls $(BUILD)/nearby $(BUILD)/state $(BUILD)/unicorn
+check: $(BUILD)/controls $(BUILD)/nearby $(BUILD)/state $(BUILD)/cpu
 	$(BUILD)/nearby
 	$(BUILD)/state
 	$(BUILD)/controls
-	$(BUILD)/unicorn
+	$(BUILD)/cpu
 
 install: $(BUILD)/terranova$(EXE)
 	install -Dm755 $< $(PREFIX)/bin/terranova
@@ -42,4 +42,4 @@ clean:
 	rm -rf $(BUILD)
 
 .PHONY: check install clean
--include $(OBJECTS:.o=.d) $(BUILD)/tests/controls.d $(BUILD)/tests/nearby.d $(BUILD)/tests/state.d $(BUILD)/tests/unicorn.d
+-include $(OBJECTS:.o=.d) $(BUILD)/tests/controls.d $(BUILD)/tests/nearby.d $(BUILD)/tests/state.d $(BUILD)/tests/cpu.d

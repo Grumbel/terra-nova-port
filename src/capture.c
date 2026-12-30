@@ -116,14 +116,11 @@ static float fix(const uint8_t *p)
     return fix_raw(p) / 65536.0f;
 }
 
-static Registers registers(uc_engine *cpu)
+static Registers registers(const Cpu *cpu)
 {
-    Registers r;
-    int ids[] = {UC_X86_REG_EAX, UC_X86_REG_EBX, UC_X86_REG_ECX, UC_X86_REG_EDX,
-                 UC_X86_REG_ESI, UC_X86_REG_EDI, UC_X86_REG_EBP, UC_X86_REG_ESP};
-    void *values[] = {&r.eax, &r.ebx, &r.ecx, &r.edx, &r.esi, &r.edi, &r.ebp, &r.esp};
-    uc_reg_read_batch(cpu, ids, values, SDL_arraysize(ids));
-    return r;
+    const uint32_t *r = cpu->r;
+    return (Registers){.eax = r[EAX], .ebx = r[EBX], .ecx = r[ECX], .edx = r[EDX],
+                       .esi = r[ESI], .edi = r[EDI], .ebp = r[EBP], .esp = r[ESP]};
 }
 
 /* Copy if different */
@@ -975,7 +972,7 @@ static void jump(Guest *g, uint32_t at)
     if (g->vector < 0)
         g->vector = JUMP;
     g->resume = IMAGE_DELTA + at;
-    uc_emu_stop(g->cpu);
+    cpu_stop(g->cpu);
 }
 
 /* As in Scene.matrix, but without the lens. A positive pitch looks down. */
@@ -1097,7 +1094,7 @@ static void return_camera(Guest *g)
         put16(result, 0);
     restore_camera(g);
     c->head.state = CAMERA_AGAIN;
-    uc_reg_write(g->cpu, UC_X86_REG_EAX, &c->head.camera);
+    g->cpu->r[EAX] = c->head.camera;
     jump(g, CAMERA_START);
 }
 
@@ -1106,19 +1103,14 @@ static void skip_scene(Guest *g)
     Capture *c = &g->capture;
     c->head.state = OWN_CAMERA;
     read_matrix(g, c->work->scenes[0].camera);
-    uint32_t esp;
-    uc_reg_read(g->cpu, UC_X86_REG_ESP, &esp);
-    esp += 4; // The way back
-    uc_reg_write(g->cpu, UC_X86_REG_ESP, &esp);
+    g->cpu->r[ESP] += 4; // The way back
     jump(g, SCENE_DRAWN);
 }
 
-static void probe(uc_engine *cpu, uint64_t pc, uint32_t size, void *user)
+void capture_probe(Guest *g, uint32_t address)
 {
-    Guest *g = user;
     Capture *c = &g->capture;
-    (void)size;
-    uint32_t at = pc - IMAGE_DELTA;
+    uint32_t at = address - IMAGE_DELTA;
     if (at == DRAW_VIEW) {
         g->drawn = g->clock.now;
         return;
@@ -1145,7 +1137,7 @@ static void probe(uc_engine *cpu, uint64_t pc, uint32_t size, void *user)
     }
     if (!c->recording)
         return;
-    Registers r = registers(cpu);
+    Registers r = registers(g->cpu);
     SceneDraw draw = {.texture = -1};
     switch (at) {
     case REFLECT_WATER:
@@ -1253,7 +1245,7 @@ static void probe(uc_engine *cpu, uint64_t pc, uint32_t size, void *user)
     }
 }
 
-uc_err capture_hook(uc_engine *cpu, Guest *g)
+bool capture_probes(Cpu *cpu)
 {
     static const uint32_t places[] = {DRAW_VIEW,
                                       DRAW_CAMERA,
@@ -1291,13 +1283,10 @@ uc_err capture_hook(uc_engine *cpu, Guest *g)
                                       LIMB,
                                       LIMB_LIT,
                                       LIMB_LIT_TWICE};
-    uc_err e = UC_ERR_OK;
-    uc_hook hook;
-    for (unsigned i = 0; !e && i < SDL_arraysize(places); i++) {
-        uint64_t at = IMAGE_DELTA + places[i];
-        e = uc_hook_add(cpu, &hook, UC_HOOK_CODE, probe, g, at, at);
-    }
-    return e;
+    for (unsigned i = 0; i < SDL_arraysize(places); i++)
+        if (!cpu_probe(cpu, IMAGE_DELTA + places[i]))
+            return false;
+    return true;
 }
 
 void capture_retrace(Guest *g)
