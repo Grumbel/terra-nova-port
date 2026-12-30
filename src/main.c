@@ -1,6 +1,7 @@
 /* SPDX-FileCopyrightText: Ingo Ruhnke <grumbel@gmail.com> */
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "app_icon.h"
+#include "game_data.h"
 #include "guest.h"
 #include "menu.h"
 #include "render.h"
@@ -266,6 +267,18 @@ static bool game_directory(char *out, size_t size, const char *path, const char 
     return false;
 }
 
+static bool is_game(const char *path, void *user)
+{
+    (void)user;
+    static Cd cd;
+    char image[1100];
+    snprintf(image, sizeof image, "%.1000s/_ISO/TNF108.ISO", path);
+    bool found = cd_open(&cd, image);
+    if (found)
+        cd_close(&cd);
+    return found;
+}
+
 static void show_path(FILE *out, const char *label, const char *path, const char *source)
 {
     char *cwd = absolute_path(path) ? NULL : SDL_GetCurrentDirectory();
@@ -484,7 +497,26 @@ int main(int argc, char **argv)
     }
     const char *data = optind < own ? argv[optind] : getenv("TERRANOVA_DATA");
     const char *root_source = optind < own ? "argument" : "TERRANOVA_DATA";
-    char config_file[1100];
+    char config_file[1100], usual[1100];
+    if (optind == own && !paths && !cd) {
+        const GameData wanted = {
+            .title = "Terra Nova: Strike Force Centauri",
+            .expected = "Choose the directory where the version from Steam or GOG is installed. "
+                        "It has the file _ISO/TNF108.ISO.",
+            .variable = "TERRANOVA_DATA",
+            .settings = user_dir(USER_CONFIG),
+            .key = "game",
+            .fullscreen = fullscreen,
+            .valid = is_game,
+        };
+        const char *ignored;
+        const char *const places[] = {
+            game_directory(usual, sizeof usual, NULL, &ignored) ? usual : NULL, NULL};
+        SDL_SetAppMetadata("Terra Nova: Strike Force Centauri", TERRANOVA_VERSION, "terranova");
+        if (!(data = game_data_find(&wanted, places, !headless)))
+            return 1;
+        root_source = "found";
+    }
     const char *config = user_dir(USER_CONFIG), *state = user_dir(USER_STATE);
     if (!config || !state || !game_directory(dos->root, sizeof dos->root, data, &root_source)) {
         if (paths)

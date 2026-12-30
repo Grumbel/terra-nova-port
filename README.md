@@ -21,7 +21,8 @@ the page, and `nix/site.nix` builds it and the download.
     nix run . -- "/path/to/Terra Nova Strike Force Centauri"
 
 The directory is the one that has `TNOVA` and `_ISO` in it. Without it, the
-port looks in the default Steam library, or in `$TERRANOVA_DATA`. For work on
+port looks in `$TERRANOVA_DATA` and the default Steam library, or asks for it in
+a window and remembers it. For work on
 the code, use `nix develop`: `terranova-build` builds, `terranova-run` builds and starts it and `terranova-run-gdb` does so in
 the debugger; the files go to `/tmp/terranova-build` or `$TERRANOVA_BUILD_DIR`.
 
